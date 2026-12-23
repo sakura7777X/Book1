@@ -30,7 +30,7 @@ DESTINATION="platform=iOS Simulator,id=$(cat "$UDID_FILE")"
 COMMON=(-project LuminaReader.xcodeproj -scheme LuminaReader
   -derivedDataPath "$DERIVED" -clonedSourcePackagesDirPath "$PACKAGES"
   -skipPackagePluginValidation -skipMacroValidation
-  CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO SWIFT_OPTIMIZATION_LEVEL=-O)
+  CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO SWIFT_OPTIMIZATION_LEVEL=-O ${EXTRA_SETTINGS:-})
 
 run() { # 名称 参数...
   local name="$1"; shift

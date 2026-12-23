@@ -46,6 +46,38 @@ jobs:
             build/screenshots
           if-no-files-found: ignore
 
+  # iOS 16 模拟器：苹果只提供到 16.4，所以这里临时把最低版本降到 16.4 来验证旧系统上的表现。
+  ios16:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[ios16]')
+    runs-on: macos-26
+    env:
+      EXTRA_SETTINGS: IPHONEOS_DEPLOYMENT_TARGET=16.4
+    steps:
+      - uses: actions/checkout@v7
+      - name: 安装 XcodeGen 并生成工程
+        run: brew install xcodegen && xcodegen generate
+      - uses: actions/cache@v6
+        with:
+          path: build/packages
+          key: spm-${{ hashFiles('project.yml') }}
+      - name: 准备 iOS 16.4 模拟器
+        run: |
+          xcodebuild -downloadPlatform iOS -buildVersion 16.4 | tail -3 || xcodebuild -downloadPlatform iOS -buildVersion 20E247 | tail -3
+          xcrun simctl list runtimes
+          mkdir -p build
+          xcrun simctl create lumina16 "iPhone 14" com.apple.CoreSimulator.SimRuntime.iOS-16-4 > build/device.txt
+          cat build/device.txt
+      - name: 编译
+        run: scripts/ci.sh build
+      - name: 单元测试
+        run: scripts/ci.sh unit
+      - name: 界面测试
+        if: always()
+        run: scripts/ci.sh ui
+      - name: 导出截图
+        if: always()
+        run: scripts/ci.sh export
+
   ipa:
     runs-on: macos-26
     steps:

@@ -35,8 +35,9 @@ COMMON=(-project LuminaReader.xcodeproj -scheme LuminaReader
 run() { # 名称 参数...
   local name="$1"; shift
   local log="$LOGS/$name.log"
-  xcodebuild "$@" > "$log" 2>&1
-  local status=$?
+  # 完整输出进日志文件，屏幕上只留测试进度。
+  xcodebuild "$@" 2>&1 | tee "$log" | grep --line-buffered -E "^Test Case .*(passed|failed)|LUMINA_METRIC|: error: "
+  local status=${PIPESTATUS[0]}
   if [ $status -ne 0 ]; then
     echo "::group::$name 出错的行"
     grep -E "(error:|fatal error|XCTAssert.* failed|\*\* .*FAILED|Assertion|crashed|Restarting after)" "$log" | sort -u | head -120
@@ -67,7 +68,8 @@ case "$1" in
       [ -e "$bundle" ] || continue
       out="build/screenshots/$(basename "$bundle" .xcresult)"
       mkdir -p "$out"
-      xcrun xcresulttool export attachments --path "$bundle" --output-path "$out" || true
+      xcrun xcresulttool export attachments --path "$bundle" --output-path "$out" || continue
+      /usr/bin/python3 scripts/print_screenshots.py "$out"
     done
     ;;
   *) echo "用法：$0 build|unit|ui|export"; exit 2 ;;

@@ -215,14 +215,14 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
     func navigate(toLocatorJSON locatorJSON: String) async {
         guard let navigator, let locator = Self.locator(locatorJSON) else { return }
         clearSelection()
-        await navigator.go(to: locator, options: .none)
+        _ = await navigator.go(to: locator, options: .none)
         engineDelegate?.engineDidFinishPageTurn(self)
     }
 
     func navigate(toProgression progression: Double) async {
         guard let navigator, let locator = await publication?.locate(progression: min(1, max(0, progression))) else { return }
         clearSelection()
-        await navigator.go(to: locator, options: .none)
+        _ = await navigator.go(to: locator, options: .none)
         engineDelegate?.engineDidFinishPageTurn(self)
     }
 

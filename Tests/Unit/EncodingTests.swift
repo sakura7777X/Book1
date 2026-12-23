@@ -28,6 +28,10 @@ final class EncodingTests: XCTestCase {
         XCTAssertEqual(try detect(simplified, .utf16LE), .utf16LE)
         XCTAssertEqual(try detect(simplified, .utf16BE), .utf16BE)
         XCTAssertEqual(try detect("Plain ASCII text.\n", .utf8), .utf8)
+        XCTAssertEqual(try detect("Plain ASCII text.\n", .utf16BE), .utf16BE)
+        XCTAssertEqual(try detect("Plain ASCII text.\n", .utf16LE), .utf16LE)
+        XCTAssertEqual(try detect(simplified + "\0", .utf8), .utf8)
+        XCTAssertEqual(try detect(simplified + "\0", .gb18030), .gb18030)
     }
 
     func testDetectsWhenSampleCutsACharacter() throws {

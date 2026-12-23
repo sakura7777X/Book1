@@ -97,14 +97,28 @@ enum EncodingDetector {
     // MARK: 各项检查
 
     private static func utf16WithoutBOM(_ bytes: [UInt8]) -> TextEncoding? {
-        guard bytes.count >= 4 else { return nil }
-        var evenZeros = 0
-        var oddZeros = 0
-        for (index, byte) in bytes.enumerated() where byte == 0 {
-            if index % 2 == 0 { evenZeros += 1 } else { oddZeros += 1 }
+        let zeros = bytes.lazy.filter { $0 == 0 }.count
+        guard zeros > 0, bytes.count >= 4 else { return nil }
+        // 混进个别 0x00 的 UTF-8 文件，不算 UTF-16。
+        if zeros * 10 < bytes.count, utf8Quality(bytes, truncated: true).invalid == 0 { return nil }
+        // 不能数 0x00 落在单数位还是双数位：全角空格 U+3000 自己就带一个。两种顺序都读一遍，看哪种更像文章。
+        let units = min(bytes.count / 2, 8192)
+        func likeness(_ value: (Int) -> UInt32) -> Double {
+            var good = 0
+            for index in 0 ..< units {
+                let code = value(index * 2)
+                if (0x20 ... 0x7E).contains(code) || code == 0x0A || code == 0x0D || code == 0x09 || code == 0x3000 {
+                    good += 1
+                } else if let scalar = Unicode.Scalar(code), isCommon(scalar) {
+                    good += 1
+                }
+            }
+            return Double(good) / Double(units)
         }
-        guard evenZeros + oddZeros > 0 else { return nil }
-        return oddZeros >= evenZeros ? .utf16LE : .utf16BE
+        let little = likeness { UInt32(bytes[$0]) | UInt32(bytes[$0 + 1]) << 8 }
+        let big = likeness { UInt32(bytes[$0]) << 8 | UInt32(bytes[$0 + 1]) }
+        guard max(little, big) >= 0.3 else { return nil }
+        return little >= big ? .utf16LE : .utf16BE
     }
 
     static func utf8Quality(_ bytes: [UInt8], truncated: Bool) -> (multibyte: Int, invalid: Int) {

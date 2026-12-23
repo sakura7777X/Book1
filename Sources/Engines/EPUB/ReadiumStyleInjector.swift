@@ -74,7 +74,9 @@ enum ReadiumStyleInjector {
     static func userScript(isCJK: Bool) -> WKUserScript {
         var css = resource("lumina-base", "css").replacingOccurrences(of: "__PAPER_TEXTURE__", with: PaperTextureGenerator.tileDataURI)
         if isCJK { css += "\n" + resource("lumina-cjk", "css") }
-        let literal = (try? JSONEncoder().encode(css)).map { String(decoding: $0, as: UTF8.self) } ?? "\"\""
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .withoutEscapingSlashes
+        let literal = (try? encoder.encode(css)).map { String(decoding: $0, as: UTF8.self) } ?? "\"\""
         let source = resource("lumina", "js").replacingOccurrences(of: "__LUMINA_CSS__", with: literal)
         return WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: false)
     }

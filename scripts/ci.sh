@@ -64,6 +64,7 @@ case "$1" in
       -only-testing:LuminaReaderUITests -resultBundlePath build/results/ui.xcresult test-without-building
     ;;
   export)
+    /usr/bin/python3 scripts/print_crashes.py
     for bundle in build/results/*.xcresult; do
       [ -e "$bundle" ] || continue
       out="build/screenshots/$(basename "$bundle" .xcresult)"

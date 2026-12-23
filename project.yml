@@ -3,7 +3,7 @@ options:
   bundleIdPrefix: com.local
   deploymentTarget:
     iOS: "16.5"
-  xcodeVersion: "16.4"
+  xcodeVersion: "26.0"
   developmentLanguage: zh-Hans
   createIntermediateGroups: true
   groupSortPosition: top
@@ -52,6 +52,7 @@ targets:
         LSSupportsOpeningDocumentsInPlace: false
         CADisableMinimumFrameDurationOnPhone: true
         ITSAppUsesNonExemptEncryption: false
+        UIDesignRequiresCompatibility: true
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
           UISceneConfigurations:

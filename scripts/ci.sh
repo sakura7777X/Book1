@@ -5,9 +5,27 @@ cd "$(dirname "$0")/.."
 PACKAGES="${PACKAGES:-$PWD/build/packages}"
 DERIVED="$PWD/build/derived"
 LOGS="$PWD/build/logs"
-DEVICE="${DEVICE:-iPhone 16}"
-OS_VERSION="${OS_VERSION:-18.5}"
 mkdir -p "$LOGS" build/results
+
+# 选模拟器：可用 DEVICE_NAME 指定机型，否则取最新系统里的第一台 iPhone。
+pick_device() {
+  xcrun simctl list devices available -j | DEVICE_NAME="${DEVICE_NAME:-}" /usr/bin/python3 -c '
+import json, os, re, sys
+want = os.environ["DEVICE_NAME"]
+rows = []
+for runtime, devices in json.load(sys.stdin)["devices"].items():
+    match = re.search(r"iOS-(\d+)-(\d+)", runtime)
+    if not match: continue
+    for device in devices:
+        name = device["name"]
+        if (want and name == want) or (not want and re.fullmatch(r"iPhone \d+", name)):
+            rows.append((int(match[1]), int(match[2]), device["udid"], name))
+rows.sort()
+print(rows[-1][2])'
+}
+UDID_FILE=build/device.txt
+if [ ! -s "$UDID_FILE" ]; then pick_device > "$UDID_FILE"; fi
+DESTINATION="platform=iOS Simulator,id=$(cat "$UDID_FILE")"
 
 COMMON=(-project LuminaReader.xcodeproj -scheme LuminaReader
   -derivedDataPath "$DERIVED" -clonedSourcePackagesDirPath "$PACKAGES"
@@ -34,14 +52,14 @@ run() { # 名称 参数...
 
 case "$1" in
   build)
-    run build "${COMMON[@]}" -destination "platform=iOS Simulator,name=$DEVICE,OS=$OS_VERSION" build-for-testing
+    run build "${COMMON[@]}" -destination "$DESTINATION" build-for-testing
     ;;
   unit)
-    run unit "${COMMON[@]}" -destination "platform=iOS Simulator,name=$DEVICE,OS=$OS_VERSION" \
+    run unit "${COMMON[@]}" -destination "$DESTINATION" \
       -only-testing:LuminaReaderTests -resultBundlePath build/results/unit.xcresult test-without-building
     ;;
   ui)
-    run ui "${COMMON[@]}" -destination "platform=iOS Simulator,name=$DEVICE,OS=$OS_VERSION" \
+    run ui "${COMMON[@]}" -destination "$DESTINATION" \
       -only-testing:LuminaReaderUITests -resultBundlePath build/results/ui.xcresult test-without-building
     ;;
   export)

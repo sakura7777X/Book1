@@ -1,0 +1,14 @@
+name: probe
+on:
+  push:
+    branches: [build]
+    paths: [.github/workflows/probe.yml]
+jobs:
+  p:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-26, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - run: uname -a

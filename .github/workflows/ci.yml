@@ -1,4 +1,4 @@
-name: 云端编译
+name: CI
 
 on:
   push:
@@ -17,9 +17,7 @@ env:
 
 jobs:
   test:
-    name: 编译与测试
     runs-on: macos-26
-    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - name: 安装 XcodeGen 并生成工程
@@ -47,9 +45,8 @@ jobs:
           if-no-files-found: ignore
 
   ipa:
-    name: 打包未签名 ipa
+    needs: test
     runs-on: macos-26
-    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
       - name: 安装 XcodeGen 并生成工程

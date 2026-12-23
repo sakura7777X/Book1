@@ -8,7 +8,12 @@ for test in tests:
     for item in test.get("attachments", []):
         name = item.get("suggestedHumanReadableName", "")
         path = os.path.join(folder, item["exportedFileName"])
-        if not path.lower().endswith((".png", ".jpg", ".jpeg", ".heic")):
+        if path.endswith(".txt") and "hierarchy" in name:
+            print("##[group]出错时的界面结构")
+            print(open(path, encoding="utf-8", errors="replace").read()[:6000])
+            print("##[endgroup]")
+        # 出错时系统自动存的截图没有扩展名。
+        if not path.lower().endswith((".png", ".jpg", ".jpeg", ".heic")) and "UI Snapshot" not in name:
             continue
         small = path + ".small.jpg"
         done = subprocess.run(["sips", "-Z", "1100", "-s", "format", "jpeg", "-s", "formatOptions", "62", path, "--out", small], capture_output=True)

@@ -1,3 +1,4 @@
+import Combine
 import UIKit
 
 final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
@@ -5,6 +6,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     private var container: AppContainer!
     private var bookshelf: BookshelfViewController!
     private var presenter: ReaderPresenter!
+    private var themeSubscription: AnyCancellable?
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
         guard let windowScene = scene as? UIWindowScene else { return }
@@ -22,6 +24,10 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window.rootViewController = navigation
         window.makeKeyAndVisible()
         self.window = window
+        // 长按菜单、系统弹窗由窗口呈现，深浅色跟随阅读主题。
+        themeSubscription = container.themeStore.$theme.sink { [weak window] theme in
+            window?.overrideUserInterfaceStyle = theme.interfaceStyle
+        }
 
         let files = TestHooks.filesToImport + connectionOptions.urlContexts.map(\.url)
         if !files.isEmpty { Task { await bookshelf.importFiles(files) } }

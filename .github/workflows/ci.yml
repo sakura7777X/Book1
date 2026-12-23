@@ -1,0 +1,67 @@
+name: 云端编译
+
+on:
+  push:
+    branches: [main, build]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+  PACKAGES: ${{ github.workspace }}/build/packages
+
+jobs:
+  test:
+    name: 编译与测试
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: 安装 XcodeGen 并生成工程
+        run: brew install xcodegen && xcodegen generate
+      - uses: actions/cache@v6
+        with:
+          path: build/packages
+          key: spm-${{ hashFiles('project.yml') }}
+      - name: 编译
+        run: scripts/ci.sh build
+      - name: 单元测试
+        run: scripts/ci.sh unit
+      - name: 界面测试
+        run: scripts/ci.sh ui
+      - name: 导出截图
+        if: always()
+        run: scripts/ci.sh export
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: test-output
+          path: |
+            build/logs
+            build/screenshots
+          if-no-files-found: ignore
+
+  ipa:
+    name: 打包未签名 ipa
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - name: 安装 XcodeGen 并生成工程
+        run: brew install xcodegen && xcodegen generate
+      - uses: actions/cache@v6
+        with:
+          path: build/packages
+          key: spm-${{ hashFiles('project.yml') }}
+      - name: 打包
+        run: scripts/build_ipa.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: LuminaReader-unsigned-ipa
+          path: build/ipa/*.ipa

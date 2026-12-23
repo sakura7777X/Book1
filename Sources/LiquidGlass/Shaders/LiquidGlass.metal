@@ -110,7 +110,7 @@ fragment float4 lumina_glass(VertexOut in [[stage_in]],
     float2 fringe = normal * u.aberration * edge * edge;
 
     // 边缘处露出更清晰的背景，折射才看得见；中部保持柔焦，文字才清楚。
-    float clarity = mix(0.06, 0.72, smoothstep(0.15, 1.0, edge));
+    float clarity = mix(0.0, 0.72, smoothstep(0.15, 1.0, edge));
     float2 uv = base + offset;
     float3 soft = float3(blurred.sample(linearClamp, uv + fringe).r,
                          blurred.sample(linearClamp, uv).g,

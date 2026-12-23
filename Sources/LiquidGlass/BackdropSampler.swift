@@ -129,21 +129,24 @@ final class BackdropSampler {
             return device.makeTexture(descriptor: descriptor)
         }
         sharp = texture(1, .shaderRead)
-        levels = [2, 4].compactMap { texture($0, [.shaderRead, .renderTarget]) }
+        levels = [2, 4, 8].compactMap { texture($0, [.shaderRead, .renderTarget]) }
         blurred = texture(2, [.shaderRead, .renderTarget])
-        return sharp != nil && blurred != nil && levels.count == 2
+        return sharp != nil && blurred != nil && levels.count == 3
     }
 
-    /// 两轮 Dual-Kawase：缩小两次，再放大回来。
+    /// 两轮 Dual-Kawase，每轮缩到 1/8 再放大回来。第二轮在第一轮结果上继续，字行完全化开，不留条纹。
     private func blur(_ renderer: GlassRenderer) {
-        guard let sharp, let blurred, levels.count == 2, let commands = renderer.queue.makeCommandBuffer() else { return }
+        guard let sharp, let blurred, levels.count == 3, let commands = renderer.queue.makeCommandBuffer() else { return }
         commands.label = "Lumina backdrop blur"
-        pass(commands, renderer.downPipeline, from: sharp, to: levels[0], spread: 1.6)
-        pass(commands, renderer.downPipeline, from: levels[0], to: levels[1], spread: 1.8)
-        pass(commands, renderer.upPipeline, from: levels[1], to: blurred, spread: 1.6)
-        // 第二轮：在模糊结果上再走一次，去掉残留的条纹。
-        pass(commands, renderer.downPipeline, from: blurred, to: levels[1], spread: 1.8)
-        pass(commands, renderer.upPipeline, from: levels[1], to: blurred, spread: 1.8)
+        pass(commands, renderer.downPipeline, from: sharp, to: levels[0], spread: 1.5)
+        var source = levels[0]
+        for _ in 0 ..< 2 {
+            pass(commands, renderer.downPipeline, from: source, to: levels[1], spread: 2)
+            pass(commands, renderer.downPipeline, from: levels[1], to: levels[2], spread: 2)
+            pass(commands, renderer.upPipeline, from: levels[2], to: levels[1], spread: 2)
+            pass(commands, renderer.upPipeline, from: levels[1], to: blurred, spread: 2)
+            source = blurred
+        }
         commands.commit()
     }
 

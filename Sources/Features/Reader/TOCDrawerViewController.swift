@@ -30,7 +30,7 @@ final class TOCDrawerViewController: GlassPanelViewController {
     private var highlights: [Highlight]
     private let currentIndex: Int?
     private var rows: [Row] = []
-    private var tab: Tab = .contents
+    private var selectedTab: Tab = .contents
 
     var onSelect: ((String) -> Void)?
     var onDeleteBookmark: ((String) -> Void)?
@@ -77,7 +77,7 @@ final class TOCDrawerViewController: GlassPanelViewController {
         segments.accessibilityIdentifier = "toc.tabs"
         segments.addAction(UIAction { [weak self] _ in
             guard let self else { return }
-            tab = Tab(rawValue: segments.selectedSegmentIndex) ?? .contents
+            selectedTab = Tab(rawValue: segments.selectedSegmentIndex) ?? .contents
             reload()
             revealCurrent()
         }, for: .valueChanged)
@@ -135,13 +135,13 @@ final class TOCDrawerViewController: GlassPanelViewController {
     }
 
     private func revealCurrent() {
-        guard tab == .contents, let currentIndex, rows.indices.contains(currentIndex) else { return }
+        guard selectedTab == .contents, let currentIndex, rows.indices.contains(currentIndex) else { return }
         tableView.layoutIfNeeded()
         tableView.scrollToRow(at: IndexPath(row: currentIndex, section: 0), at: .middle, animated: false)
     }
 
     private func reload() {
-        switch tab {
+        switch selectedTab {
         case .contents:
             rows = items.map {
                 Row(title: $0.title, level: $0.level, locatorJSON: $0.locatorJSON, trailing: $0.progression.map(PageCaption.percentText))
@@ -166,7 +166,7 @@ final class TOCDrawerViewController: GlassPanelViewController {
 
     private func delete(_ row: Row) {
         guard let id = row.deleteID else { return }
-        if tab == .bookmarks {
+        if selectedTab == .bookmarks {
             bookmarks.removeAll { $0.id == id }
             onDeleteBookmark?(id)
         } else {
@@ -179,7 +179,7 @@ final class TOCDrawerViewController: GlassPanelViewController {
     /// 可以左滑删除的行不参与“左滑关闭抽屉”。
     override func shouldStartClosing(at point: CGPoint, velocity: CGPoint) -> Bool {
         let inTable = tableView.frame.contains(panel.convert(point, to: panel.contentView))
-        return !(inTable && tab != .contents && !rows.isEmpty)
+        return !(inTable && selectedTab != .contents && !rows.isEmpty)
     }
 }
 
@@ -190,12 +190,12 @@ extension TOCDrawerViewController: UITableViewDataSource, UITableViewDelegate {
         let cell = tableView.dequeueReusableCell(withIdentifier: "row", for: indexPath)
         let row = rows[indexPath.row]
         let theme = themeStore.theme
-        let isCurrent = tab == .contents && indexPath.row == currentIndex
+        let isCurrent = selectedTab == .contents && indexPath.row == currentIndex
         var content = UIListContentConfiguration.subtitleCell()
         content.text = row.title
         content.textProperties.font = .systemFont(ofSize: 16, weight: isCurrent ? .semibold : .regular)
         content.textProperties.color = isCurrent ? theme.accent : theme.glassLabel
-        content.textProperties.numberOfLines = tab == .contents ? 2 : 3
+        content.textProperties.numberOfLines = selectedTab == .contents ? 2 : 3
         content.secondaryText = row.detail
         content.secondaryTextProperties.font = .systemFont(ofSize: 13)
         content.secondaryTextProperties.color = theme.glassSecondaryLabel

@@ -16,3 +16,8 @@ if ! command -v xcodegen > /dev/null; then
 fi
 xcodegen --version
 xcodegen generate
+
+# Xcode 26 起，编译 Metal 着色器的工具要单独下载；云端机器不一定预装。
+if ! xcrun metal --version > /dev/null 2>&1; then
+  xcodebuild -downloadComponent MetalToolchain | tail -2
+fi

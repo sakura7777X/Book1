@@ -20,8 +20,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [unit, ui]
-    runs-on: macos-26
+        # 单元测试与打包放在 Intel 机器上，与界面测试错开，减少排队。
+        include:
+          - { suite: unit, os: macos-26-intel }
+          - { suite: ui, os: macos-26 }
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
       - name: 安装 XcodeGen 并生成工程
@@ -79,7 +82,7 @@ jobs:
         run: scripts/ci.sh export
 
   ipa:
-    runs-on: macos-26
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v7
       - name: 安装 XcodeGen 并生成工程

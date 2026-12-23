@@ -89,3 +89,12 @@ struct PageMetrics: Hashable {
         contentRect = CGRect(x: x, y: top, width: width, height: max(60, bottom - top)).integral
     }
 }
+
+extension UIView {
+    /// 整个窗口的安全区。转场动画会缩放阅读页，视图自身的 `safeAreaInsets` 会跟着变，用它排版会反复重排。
+    var windowSafeArea: UIEdgeInsets {
+        if let window { return window.safeAreaInsets }
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        return scenes.flatMap(\.windows).first(where: \.isKeyWindow)?.safeAreaInsets ?? .zero
+    }
+}

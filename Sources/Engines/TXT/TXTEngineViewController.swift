@@ -102,11 +102,6 @@ final class TXTEngineViewController: UIViewController, ReaderEngine {
         relayoutIfNeeded()
     }
 
-    override func viewSafeAreaInsetsDidChange() {
-        super.viewSafeAreaInsetsDidChange()
-        relayoutIfNeeded()
-    }
-
     // MARK: 打开
 
     func loadBook(_ book: Book, initialLocatorJSON: String?) async throws {
@@ -174,7 +169,7 @@ final class TXTEngineViewController: UIViewController, ReaderEngine {
             for page in [currentView, incomingView] where page.frame.size != view.bounds.size { page.frame = view.bounds }
             return
         }
-        let new = PageMetrics(pageSize: view.bounds.size, safeArea: view.safeAreaInsets, horizontalMargin: typography.horizontalMargin)
+        let new = PageMetrics(pageSize: view.bounds.size, safeArea: view.windowSafeArea, horizontalMargin: typography.horizontalMargin)
         guard new != metrics else { return }
         finishTurnImmediately()
         metrics = new

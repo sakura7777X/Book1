@@ -164,12 +164,7 @@ final class ReaderContainerViewController: UIViewController {
         applyToHUD(theme: theme)
         setNeedsStatusBarAppearanceUpdate()
         sampler.markDirty()
-        // 等正文按新主题画完这一帧，再给玻璃重新采样。
-        DispatchQueue.main.async { [weak self] in
-            guard let self, isGlassVisible else { return }
-            CATransaction.flush()
-            sampler.update(.now)
-        }
+        resampleSoon()
     }
 
     private func applyToHUD(theme: ReaderTheme) {
@@ -602,11 +597,14 @@ extension ReaderContainerViewController: ReaderEngineDelegate {
 
     func engineDidFinishPageTurn(_ engine: any ReaderEngine) {
         sampler.markDirty()
+        resampleSoon()
+    }
+
+    /// 等新画面真正显示出来（约三帧）再给玻璃重新采样，否则拍到的还是旧画面。
+    private func resampleSoon() {
         guard isGlassVisible else { return }
-        // 等新的一页真正画到屏幕上。
-        DispatchQueue.main.async { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
             guard let self, isGlassVisible else { return }
-            CATransaction.flush()
             sampler.update(.now)
         }
     }

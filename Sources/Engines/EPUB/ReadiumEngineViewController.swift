@@ -79,7 +79,7 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
     }
 
     private var metrics: PageMetrics {
-        PageMetrics(pageSize: view.bounds.size, safeArea: view.safeAreaInsets, horizontalMargin: typography.horizontalMargin)
+        PageMetrics(pageSize: view.bounds.size, safeArea: view.windowSafeArea, horizontalMargin: typography.horizontalMargin)
     }
 
     private func applyColors() {

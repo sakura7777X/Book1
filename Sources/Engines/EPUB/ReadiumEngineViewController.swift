@@ -317,6 +317,12 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
         applyHighlights()
     }
 
+    private func selectionWasDismissed() {
+        guard hasSelection else { return }
+        hasSelection = false
+        engineDelegate?.engineDidClearSelection(self)
+    }
+
     func clearSelection() {
         guard hasSelection else { return }
         hasSelection = false
@@ -329,6 +335,7 @@ extension ReadiumEngineViewController: EPUBNavigatorDelegate {
     func navigator(_ navigator: EPUBNavigatorViewController, setupUserScripts userContentController: WKUserContentController) {
         if let userScript { userContentController.addUserScript(userScript) }
         if let offlineRules { userContentController.add(offlineRules) }
+        userContentController.add(SelectionClearedHandler { [weak self] in self?.selectionWasDismissed() }, name: "luminaSelectionCleared")
     }
 
     func navigatorContentInset(_ navigator: any VisualNavigator) -> UIEdgeInsets? {
@@ -386,4 +393,12 @@ extension ReadiumEngineViewController: EPUBNavigatorDelegate {
         present(alert, animated: true)
         return false
     }
+}
+
+/// 网页会强引用消息接收者，所以单独用一个小对象转发，避免循环引用。
+private final class SelectionClearedHandler: NSObject, WKScriptMessageHandler {
+    private let action: @MainActor () -> Void
+    init(action: @escaping @MainActor () -> Void) { self.action = action }
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) { action() }
 }

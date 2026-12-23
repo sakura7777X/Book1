@@ -37,6 +37,14 @@
       if (!before.textContent.trim() && !before.querySelector('img, svg')) { heading.classList.add('lumina-opening'); }
     }
   }
+  // 选区被点掉时告诉 App，好收起划词气泡。
+  var selecting = false;
+  document.addEventListener('selectionchange', function () {
+    var active = !window.getSelection().isCollapsed;
+    if (selecting && !active) { webkit.messageHandlers.luminaSelectionCleared.postMessage(null); }
+    selecting = active;
+  });
+
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', mark);
   } else {

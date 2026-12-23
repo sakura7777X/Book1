@@ -17,6 +17,10 @@ env:
 
 jobs:
   test:
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [unit, ui]
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v7
@@ -28,24 +32,21 @@ jobs:
           key: spm-${{ hashFiles('project.yml') }}
       - name: 编译
         run: scripts/ci.sh build
-      - name: 单元测试
-        run: scripts/ci.sh unit
-      - name: 界面测试
-        run: scripts/ci.sh ui
+      - name: 测试
+        run: scripts/ci.sh ${{ matrix.suite }}
       - name: 导出截图
         if: always()
         run: scripts/ci.sh export
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: test-output
+          name: ${{ matrix.suite }}-output
           path: |
             build/logs
             build/screenshots
           if-no-files-found: ignore
 
   ipa:
-    needs: test
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v7
@@ -55,7 +56,7 @@ jobs:
         with:
           path: build/packages
           key: spm-${{ hashFiles('project.yml') }}
-      - name: 打包
+      - name: 打包未签名 ipa
         run: scripts/build_ipa.sh
       - uses: actions/upload-artifact@v7
         with:

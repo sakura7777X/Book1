@@ -2,21 +2,36 @@ import UIKit
 
 final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
-    private(set) var container: AppContainer!
+    private var container: AppContainer!
+    private var bookshelf: BookshelfViewController!
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
         guard let windowScene = scene as? UIWindowScene else { return }
         container = AppContainer.live()
+        if let theme = TestHooks.theme { container.themeStore.theme = theme }
+        if let font = TestHooks.fontToImport { _ = try? container.fontRegistry.importFont(from: font) }
+
+        bookshelf = BookshelfViewController(container: container)
+        let navigation = ShelfNavigationController(rootViewController: bookshelf)
+        navigation.navigationBar.prefersLargeTitles = true
+
         let window = UIWindow(windowScene: windowScene)
-        window.rootViewController = PlaceholderViewController()
+        window.rootViewController = navigation
         window.makeKeyAndVisible()
         self.window = window
+
+        let files = TestHooks.filesToImport + connectionOptions.urlContexts.map(\.url)
+        if !files.isEmpty { Task { await bookshelf.importFiles(files) } }
+    }
+
+    /// 从“文件”等 App 里用“用 LuminaReader 打开”进来。
+    func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
+        let files = URLContexts.map(\.url)
+        Task { await bookshelf.importFiles(files) }
     }
 }
 
-final class PlaceholderViewController: UIViewController {
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        view.backgroundColor = ReaderTheme.softPaper.background
-    }
+/// 状态栏颜色跟随当前页面。
+final class ShelfNavigationController: UINavigationController {
+    override var childForStatusBarStyle: UIViewController? { topViewController }
 }

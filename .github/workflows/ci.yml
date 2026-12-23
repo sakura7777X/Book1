@@ -20,15 +20,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 单元测试与打包放在 Intel 机器上，与界面测试错开，减少排队。
+        # 用 Intel 机器：苹果芯片的免费机器常常要排很久的队。
         include:
           - { suite: unit, os: macos-26-intel }
-          - { suite: ui, os: macos-26 }
+          - { suite: ui, os: macos-26-intel }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
-      - name: 安装 XcodeGen 并生成工程
-        run: brew install xcodegen && xcodegen generate
+      - name: 生成工程
+        run: scripts/generate.sh
       - uses: actions/cache@v6
         with:
           path: build/packages
@@ -57,8 +57,8 @@ jobs:
       EXTRA_SETTINGS: IPHONEOS_DEPLOYMENT_TARGET=16.4
     steps:
       - uses: actions/checkout@v7
-      - name: 安装 XcodeGen 并生成工程
-        run: brew install xcodegen && xcodegen generate
+      - name: 生成工程
+        run: scripts/generate.sh
       - uses: actions/cache@v6
         with:
           path: build/packages
@@ -85,8 +85,8 @@ jobs:
     runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v7
-      - name: 安装 XcodeGen 并生成工程
-        run: brew install xcodegen && xcodegen generate
+      - name: 生成工程
+        run: scripts/generate.sh
       - uses: actions/cache@v6
         with:
           path: build/packages

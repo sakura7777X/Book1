@@ -4,6 +4,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
     private var container: AppContainer!
     private var bookshelf: BookshelfViewController!
+    private var presenter: ReaderPresenter!
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
         guard let windowScene = scene as? UIWindowScene else { return }
@@ -12,6 +13,8 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         if let font = TestHooks.fontToImport { _ = try? container.fontRegistry.importFont(from: font) }
 
         bookshelf = BookshelfViewController(container: container)
+        presenter = ReaderPresenter(container: container)
+        bookshelf.onOpenBook = { [weak self] book, shelf in self?.presenter.open(book, from: shelf) }
         let navigation = ShelfNavigationController(rootViewController: bookshelf)
         navigation.navigationBar.prefersLargeTitles = true
 

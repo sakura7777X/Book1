@@ -102,6 +102,11 @@ final class TXTEngineViewController: UIViewController, ReaderEngine {
         relayoutIfNeeded()
     }
 
+    override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        relayoutIfNeeded()
+    }
+
     // MARK: 打开
 
     func loadBook(_ book: Book, initialLocatorJSON: String?) async throws {

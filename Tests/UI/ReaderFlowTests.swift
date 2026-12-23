@@ -1,0 +1,236 @@
+import XCTest
+
+/// 像真人一样点一遍，并在关键画面留下截图。
+final class ReaderFlowTests: XCTestCase {
+    private var app: XCUIApplication!
+
+    override func setUp() {
+        continueAfterFailure = false
+        app = XCUIApplication()
+        app.launchEnvironment["LUMINA_RESET"] = "1"
+    }
+
+    private func fixture(_ name: String) throws -> String {
+        let parts = name.split(separator: ".")
+        return try XCTUnwrap(Bundle(for: Self.self).path(forResource: String(parts[0]), ofType: String(parts[1])), name)
+    }
+
+    private var txt: String { get throws { try fixture("《山海旅人》作者：林一.txt") } }
+    private var epub: String { get throws { try fixture("远山来信.epub") } }
+
+    private func launch(importing files: [String], theme: String? = nil) {
+        app.launchEnvironment["LUMINA_IMPORT"] = files.joined(separator: "|")
+        if let theme { app.launchEnvironment["LUMINA_THEME"] = theme }
+        app.launch()
+    }
+
+    private func shot(_ name: String) {
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    private func element(_ id: String) -> XCUIElement { app.descendants(matching: .any).matching(identifier: id).firstMatch }
+
+    private func tap(x: CGFloat, y: CGFloat = 0.5) {
+        app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)).tap()
+    }
+
+    private func open(_ title: String, page: String) {
+        let book = element("book.\(title)")
+        XCTAssertTrue(book.waitForExistence(timeout: 30), "书架上没有《\(title)》")
+        sleep(1)
+        book.tap()
+        XCTAssertTrue(element(page).waitForExistence(timeout: 20), "阅读页没有出现")
+        sleep(2)
+    }
+
+    func testEmptyShelf() {
+        app.launch()
+        XCTAssertTrue(element("empty.import").waitForExistence(timeout: 20))
+        shot("01-空书架")
+    }
+
+    func testTXTFlow() throws {
+        launch(importing: [try txt, try epub])
+        XCTAssertTrue(element("book.山海旅人").waitForExistence(timeout: 30))
+        XCTAssertTrue(element("book.远山来信").waitForExistence(timeout: 30))
+        sleep(3)
+        shot("02-书架")
+
+        open("山海旅人", page: "txt.page")
+        shot("03-TXT-第一页")
+        let first = element("txt.page").label
+        tap(x: 0.9)
+        sleep(1)
+        XCTAssertNotEqual(element("txt.page").label, first, "点右侧没有翻页")
+        shot("04-TXT-章节扉页")
+        app.swipeLeft()
+        sleep(1)
+        shot("05-TXT-正文")
+        let reading = element("txt.page").label
+
+        tap(x: 0.5)
+        XCTAssertTrue(element("hud.toc").waitForExistence(timeout: 5))
+        sleep(1)
+        shot("06-TXT-玻璃菜单")
+        element("hud.bookmark").tap()
+        sleep(1)
+        shot("07-TXT-已加书签")
+
+        element("hud.appearance").tap()
+        XCTAssertTrue(element("theme.pineSoot").waitForExistence(timeout: 5))
+        sleep(1)
+        shot("08-TXT-外观面板")
+        for theme in ["parchment", "pineSoot", "inkNight", "softPaper"] {
+            element("theme.\(theme)").tap()
+            sleep(1)
+            shot("09-TXT-外观面板-\(theme)")
+        }
+        tap(x: 0.5, y: 0.12)
+        sleep(1)
+
+        tap(x: 0.5)
+        element("hud.toc").tap()
+        XCTAssertTrue(element("toc.table").waitForExistence(timeout: 5))
+        sleep(1)
+        shot("10-TXT-目录抽屉")
+        app.staticTexts["第五章 靠岸"].firstMatch.tap()
+        sleep(2)
+        shot("11-TXT-跳到第五章")
+        XCTAssertNotEqual(element("txt.page").label, reading)
+        let position = element("txt.page").label
+
+        // 返回书架，彻底重启，再打开：仍在同一页。
+        tap(x: 0.5)
+        element("hud.back").tap()
+        XCTAssertTrue(element("book.山海旅人").waitForExistence(timeout: 10))
+        sleep(2)
+        shot("12-返回书架")
+        app.terminate()
+        app.launchEnvironment["LUMINA_RESET"] = "0"
+        app.launchEnvironment["LUMINA_IMPORT"] = ""
+        app.launch()
+        open("山海旅人", page: "txt.page")
+        XCTAssertEqual(element("txt.page").label, position, "重启后没有回到原来的位置")
+    }
+
+    func testTXTSelection() throws {
+        launch(importing: [try txt])
+        open("山海旅人", page: "txt.page")
+        tap(x: 0.9)
+        sleep(1)
+        tap(x: 0.9)
+        sleep(1)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.42)).press(forDuration: 0.9)
+        XCTAssertTrue(element("bubble.高亮").waitForExistence(timeout: 5))
+        sleep(1)
+        shot("13-TXT-划词气泡")
+        element("bubble.高亮").tap()
+        sleep(1)
+        shot("14-TXT-高亮")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.42)).tap()
+        XCTAssertTrue(element("bubble.删除").waitForExistence(timeout: 5))
+        element("bubble.批注").tap()
+        let note = element("note.text")
+        XCTAssertTrue(note.waitForExistence(timeout: 5))
+        note.typeText("nice")
+        shot("15-写批注")
+        element("note.save").tap()
+        sleep(1)
+        shot("16-TXT-带批注")
+    }
+
+    func testEPUBFlow() throws {
+        launch(importing: [try epub])
+        open("远山来信", page: "epub.page")
+        sleep(3)
+        shot("20-EPUB-封面")
+        tap(x: 0.9)
+        sleep(2)
+        shot("21-EPUB-章节开头")
+        tap(x: 0.9)
+        sleep(2)
+        shot("22-EPUB-正文")
+        tap(x: 0.5, y: 0.6)
+        XCTAssertTrue(element("hud.toc").waitForExistence(timeout: 5))
+        sleep(1)
+        shot("23-EPUB-玻璃菜单")
+        element("hud.appearance").tap()
+        XCTAssertTrue(element("theme.pineSoot").waitForExistence(timeout: 5))
+        for theme in ["parchment", "pineSoot", "inkNight", "softPaper"] {
+            element("theme.\(theme)").tap()
+            sleep(2)
+            shot("24-EPUB-外观-\(theme)")
+        }
+        tap(x: 0.5, y: 0.12)
+        sleep(1)
+        tap(x: 0.5, y: 0.6)
+        element("hud.toc").tap()
+        XCTAssertTrue(element("toc.table").waitForExistence(timeout: 5))
+        sleep(1)
+        shot("25-EPUB-目录")
+        app.staticTexts["第四章 钟声"].firstMatch.tap()
+        sleep(3)
+        shot("26-EPUB-跳到第四章")
+        let footer = element("epub.footer").label
+
+        tap(x: 0.5, y: 0.6)
+        element("hud.back").tap()
+        XCTAssertTrue(element("book.远山来信").waitForExistence(timeout: 10))
+        app.terminate()
+        app.launchEnvironment["LUMINA_RESET"] = "0"
+        app.launchEnvironment["LUMINA_IMPORT"] = ""
+        app.launch()
+        open("远山来信", page: "epub.page")
+        sleep(3)
+        XCTAssertEqual(element("epub.footer").label, footer, "重启后没有回到原来的位置")
+        shot("27-EPUB-重启后")
+
+        app.webViews.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.6)).press(forDuration: 1)
+        sleep(2)
+        shot("28-EPUB-划词")
+    }
+
+    func testDarkShelfAndSettings() throws {
+        launch(importing: [try txt, try epub], theme: "pineSoot")
+        XCTAssertTrue(element("book.远山来信").waitForExistence(timeout: 30))
+        sleep(3)
+        shot("30-夜间书架")
+        element("book.山海旅人").press(forDuration: 1.2)
+        sleep(1)
+        shot("31-长按菜单")
+        app.buttons["重命名"].tap()
+        let field = app.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        app.buttons["取消"].firstMatch.tap()
+        element("more").tap()
+        sleep(1)
+        shot("32-排序菜单")
+        app.buttons["设置"].tap()
+        sleep(1)
+        shot("33-设置")
+        app.swipeUp()
+        element("settings.fonts").tap()
+        XCTAssertTrue(element("fonts").waitForExistence(timeout: 5))
+        sleep(1)
+        shot("34-字体管理")
+    }
+
+    func testLandscape() throws {
+        launch(importing: [try txt])
+        open("山海旅人", page: "txt.page")
+        tap(x: 0.9)
+        sleep(1)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(2)
+        shot("40-横屏正文")
+        tap(x: 0.5)
+        sleep(1)
+        shot("41-横屏菜单")
+        XCUIDevice.shared.orientation = .portrait
+        sleep(2)
+        shot("42-转回竖屏")
+    }
+}

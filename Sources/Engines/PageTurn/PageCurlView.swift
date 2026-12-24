@@ -118,7 +118,7 @@ final class PageCurlView: UIView {
     private var completion: (() -> Void)?
 
     /// 点按翻一页用多久。
-    static let tapDuration: CFTimeInterval = 0.62
+    static let tapDuration: CGFloat = 0.62
 
     /// 松手后正在自己走完，还是手指仍捏着。
     var isSettling: Bool {
@@ -243,21 +243,23 @@ final class PageCurlView: UIView {
         switch motion {
         case .dragging:
             // 纸有一点点惯性：跟得上手指，但不会一格一格地跳。
-            let follow = 1 - exp(-elapsed * 32)
+            let follow = CGFloat(1 - exp(-elapsed * 32))
             let next = CGPoint(x: held.x + (target.x - held.x) * follow, y: held.y + (target.y - held.y) * follow)
             guard hypot(next.x - held.x, next.y - held.y) > 0.02 else { return }
             held = next
             render(synchronously: false)
         case let .settling(from, to, start, spring, arc):
-            let time = now - start
+            let time = CGFloat(now - start)
             let progress: CGFloat
             if let spring {
                 // 临界阻尼弹簧：带着手的速度走，到位时自然停住。
                 let stiffness: CGFloat = 10.5
-                progress = 1 - exp(-stiffness * time) * (1 + (stiffness - min(spring, stiffness)) * time)
+                let drift: CGFloat = 1 + (stiffness - min(spring, stiffness)) * time
+                progress = 1 - CGFloat(exp(Double(-stiffness * time))) * drift
             } else {
-                let t = min(1, time / Self.tapDuration)
-                progress = 0.55 * PageFold.smooth(t) + 0.45 * (1 - pow(1 - t, 3))
+                let t: CGFloat = min(1, time / Self.tapDuration)
+                let eased: CGFloat = 1 - (1 - t) * (1 - t) * (1 - t)
+                progress = 0.55 * PageFold.smooth(t) + 0.45 * eased
             }
             held = CGPoint(
                 x: from.x + (to.x - from.x) * progress,

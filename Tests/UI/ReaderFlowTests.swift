@@ -118,6 +118,42 @@ final class ReaderFlowTests: XCTestCase {
         XCTAssertEqual(element("txt.page").label, position, "重启后没有回到原来的位置")
     }
 
+    /// 用手指真的拖一遍：翻过去、退回来，并在外观面板里切换三种方式。
+    func testPageTurnStyles() throws {
+        launch(importing: [try txt])
+        open("山海旅人", page: "txt.page")
+        func drag(_ from: (CGFloat, CGFloat), _ to: (CGFloat, CGFloat)) {
+            app.coordinate(withNormalizedOffset: CGVector(dx: from.0, dy: from.1)).press(
+                forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: to.0, dy: to.1)),
+                withVelocity: .slow, thenHoldForDuration: 0.3
+            )
+            sleep(2)
+        }
+        for (index, name) in ["仿真", "覆盖", "滑动"].enumerated() {
+            tap(x: 0.5)
+            XCTAssertTrue(element("hud.appearance").waitForExistence(timeout: 10))
+            element("hud.appearance").tap()
+            let choice = app.segmentedControls.buttons[name]
+            XCTAssertTrue(choice.waitForExistence(timeout: 10), "外观面板里没有“\(name)”")
+            choice.tap()
+            sleep(1)
+            if index == 0 { shot("17-TXT-三种翻页的选择") }
+            XCTAssertTrue(choice.isSelected)
+            tap(x: 0.5, y: 0.12)
+            sleep(2)
+
+            let before = element("txt.page").label
+            drag((0.92, 0.8), (0.75, 0.78))
+            XCTAssertEqual(element("txt.page").label, before, "\(name)：拖一点就松手应当退回")
+            drag((0.92, 0.8), (0.2, 0.7))
+            let after = element("txt.page").label
+            XCTAssertNotEqual(after, before, "\(name)：拖过去应当翻页")
+            drag((0.08, 0.8), (0.8, 0.78))
+            XCTAssertEqual(element("txt.page").label, before, "\(name)：往回拖应当回到上一页")
+        }
+        shot("18-TXT-拖动翻页后")
+    }
+
     func testTXTSelection() throws {
         launch(importing: [try txt])
         open("山海旅人", page: "txt.page")

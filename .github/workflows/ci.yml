@@ -99,16 +99,21 @@ jobs:
       - name: 准备 iOS 16.4 模拟器
         run: |
           mkdir -p build
-          xcodebuild -downloadPlatform iOS -buildVersion 16.4 > build/download.log && tail -c 200 build/download.log
-          xcrun simctl list runtimes | grep iOS
+          # 刚开机时模拟器服务偶尔还没就绪，失败了就再试。
+          for attempt in 1 2 3; do
+            xcrun simctl list runtimes | grep iOS
+            if xcrun simctl list runtimes | grep -q "iOS 16.4"; then break; fi
+            xcodebuild -downloadPlatform iOS -buildVersion 16.4 > build/download.log || sleep 20
+          done
           xcrun simctl create lumina16 "iPhone 14" com.apple.CoreSimulator.SimRuntime.iOS-16-4 > build/device.txt
           cat build/device.txt
       - name: 编译
         run: scripts/ci.sh build
       - name: 单元测试
+        id: unit
         run: scripts/ci.sh unit
       - name: 界面测试
-        if: always()
+        if: always() && steps.unit.outcome != 'skipped'
         run: scripts/ci.sh ui
       - name: 导出截图
         if: always()

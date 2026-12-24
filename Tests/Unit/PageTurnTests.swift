@@ -206,7 +206,14 @@ final class PageTurnTests: XCTestCase {
         let frames = curl.frameCount
         try await pause(0.6)
         XCTAssertEqual(curl.frameCount, frames, "翻完以后不应继续绘制")
-        XCTAssertGreaterThan(frames, 3)
+
+        // 截图会占住主线程、吃掉动画的时间，所以数帧数时另翻一页，中途什么也不做。
+        let next = try XCTUnwrap(recorder.locator)
+        engine.goPreviousPage()
+        try await wait("翻回来", seconds: 10) { recorder.locator != next }
+        try await pause(0.3)
+        print("LUMINA_METRIC curl frames \(curl.frameCount - frames)")
+        XCTAssertGreaterThan(curl.frameCount - frames, 3)
     }
 
     func testCommitCancelAndChapterCrossing() async throws {

@@ -158,9 +158,9 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
         navigator.submitPreferences(ReadiumStyleInjector.preferences(theme: theme, typography: typography, font: font, isCJK: isCJK))
         applyColors()
         Task {
-            // 等网页重新排完版再更新页码与玻璃背景。网页何时重绘完没有通知，隔一会儿再补一次，
+            // 等网页重新排完版再更新页码与玻璃背景。网页何时重绘完没有通知，隔一会儿补一次，
             // 否则玻璃里可能还留着上一套主题的颜色。
-            for delay in [260, 450, 800] as [UInt64] {
+            for delay in [150, 200, 300, 500, 700] as [UInt64] {
                 try? await Task.sleep(nanoseconds: delay * 1_000_000)
                 await updateCaptions()
                 engineDelegate?.engineDidFinishPageTurn(self)

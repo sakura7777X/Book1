@@ -22,10 +22,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 用 Intel 机器：苹果芯片的免费机器常常要排很久的队。
+        # 苹果芯片的免费机器常要排队，所以只有界面测试用它（Intel 机器带不动网页类的界面测试）。
         include:
           - { suite: unit, os: macos-26-intel }
-          - { suite: ui, os: macos-26-intel }
           - { suite: ui, os: macos-26 }
     runs-on: ${{ matrix.os }}
     steps:

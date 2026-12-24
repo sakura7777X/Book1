@@ -110,7 +110,9 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
         userScript = ReadiumStyleInjector.userScript(isCJK: isCJK)
         highlights = (try? await repository.perform { try $0.highlights(bookId: book.id) }) ?? []
         await buildTableOfContents(publication)
-        try installNavigator(at: initialLocatorJSON.flatMap(Self.locator))
+        let start = initialLocatorJSON.flatMap(Self.locator)
+        try installNavigator(at: start)
+        Task { [weak self] in await self?.reportOpening(at: start) }
     }
 
     private func installNavigator(at locator: Locator?) throws {
@@ -246,6 +248,27 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
             self, didUpdateProgress: progression(of: locator), chapterTitle: title(of: locator), locatorJSON: locator.description
         )
         engineDelegate?.engineDidFinishPageTurn(self)
+    }
+
+    /// 刚打开书时，当前这一章一显示出来就上报位置，不等前后章。
+    private func reportOpening(at start: Locator?) async {
+        guard let first = publication?.readingOrder.first else { return }
+        var locator = start ?? Locator(href: first.url().removingFragment(), mediaType: first.mediaType ?? .xhtml, locations: .init(progression: 0))
+        let within = locator.locations.progression ?? 0
+        if locator.locations.totalProgression == nil {
+            locator.locations.totalProgression = totalProgression(href: locator.href.removingFragment().string, within: within)
+        }
+        var settling = 0
+        while reported == nil, engineDelegate != nil {
+            if let page = await pageState() {
+                // 网页先停在第一页，随后才滚到上次读的那一页，稍等它滚完再取页码。
+                if page.page > 1 || within * Double(page.total) < 1 || settling >= 20 { break }
+                settling += 1
+            }
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        guard reported == nil, engineDelegate != nil else { return }
+        await report(locator)
     }
 
     /// 跳到指定位置，并立即上报。翻页动画进行中 Readium 会拒绝跳转，稍等再试。

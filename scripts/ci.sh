@@ -91,11 +91,11 @@ case "$1" in
     run ui "${COMMON[@]}" -destination "$DESTINATION" -only-testing:LuminaReaderUITests/ReaderFlowTests/testEPUBFlow \
       -resultBundlePath build/results/ui.xcresult test-without-building
     ;;
-  # 把某一项界面测试连做多遍，用来查时好时坏的问题：repeat 测试名 遍数
+  # 把某一项测试连做多遍，用来查时好时坏的问题，例如：repeat LuminaReaderUITests/ReaderFlowTests/testTXTSelection 8
   repeat)
     warm_up
-    run ui "${COMMON[@]}" -destination "$DESTINATION" -only-testing:"LuminaReaderUITests/ReaderFlowTests/$2" \
-      -test-iterations "$3" -resultBundlePath build/results/ui.xcresult test-without-building
+    run repeat "${COMMON[@]}" -destination "$DESTINATION" -only-testing:"$2" \
+      -test-iterations "$3" -resultBundlePath build/results/repeat.xcresult test-without-building
     ;;
   export)
     /usr/bin/python3 scripts/print_crashes.py

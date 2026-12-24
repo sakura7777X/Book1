@@ -1,0 +1,16 @@
+/* 中文排版：首行缩进两字、两端对齐、严格避头尾。只对中日韩书籍注入。 */
+
+:root:root body {
+  line-break: strict;
+  overflow-wrap: break-word;
+  text-align: justify;
+  text-justify: inter-ideograph;
+  hanging-punctuation: allow-end;
+}
+
+:root:root p.lumina-paragraph {
+  text-indent: 2em !important;
+  margin-top: 0 !important;
+  margin-bottom: 0.65em !important;
+  text-align: justify !important;
+}

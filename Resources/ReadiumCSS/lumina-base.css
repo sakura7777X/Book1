@@ -1,0 +1,56 @@
+/* LuminaReader：所有 EPUB 共用的外观。颜色按正文底色区分四套主题，与 TXT 引擎保持一致。 */
+
+:root[style*="#F6F3EC" i] { --lumina-accent: #8C5A3C; --lumina-secondary: #8A847A; }
+:root[style*="#EFE7D6" i] { --lumina-accent: #9A5B25; --lumina-secondary: #8C7F6C; }
+:root[style*="#1B1C1E" i] { --lumina-accent: #C89B6E; --lumina-secondary: #6E6D6A; }
+:root[style*="#0D0E10" i] { --lumina-accent: #B5895E; --lumina-secondary: #555553; }
+
+/* 纸张微纹理。__PAPER_TEXTURE__ 在注入时替换成与 TXT 相同的噪点图。 */
+:root {
+  background-image: url("__PAPER_TEXTURE__") !important;
+  background-size: 128px 128px !important;
+  background-repeat: repeat !important;
+  -webkit-text-size-adjust: 100%;
+}
+
+/* iPad 单栏限宽：正文 640pt + 两侧页边距。 */
+:root:root body {
+  max-width: calc(640px + 2 * var(--RS__pageGutter) * var(--USER__pageMargins, 1)) !important;
+  background-color: transparent !important;
+}
+
+/* 链接：低饱和强调色，不用刺眼的蓝。 */
+:root:root a:link, :root:root a:visited,
+:root:root a:link *, :root:root a:visited * {
+  color: var(--lumina-accent) !important;
+  text-decoration-color: color-mix(in srgb, var(--lumina-accent) 40%, transparent);
+  text-underline-offset: 0.2em;
+}
+
+::selection { background-color: color-mix(in srgb, var(--lumina-accent) 28%, transparent); }
+
+/* 插图：居中、圆角、限高。行内的小图（生僻字等）不动。 */
+img.lumina-figure {
+  display: block !important;
+  margin: 0.8em auto !important;
+  max-width: 100% !important;
+  max-height: 72vh !important;
+  width: auto;
+  height: auto !important;
+  object-fit: contain;
+  border-radius: 8px;
+}
+:root[style*="readium-night-on"] img.lumina-figure { filter: brightness(0.86); }
+
+/* 章节开头：与 TXT 的扉页一致——留白、大标题、细线。 */
+.lumina-opening {
+  margin-top: 18vh !important;
+  margin-bottom: 1.4em !important;
+  padding-bottom: 0.8em !important;
+  border-bottom: 0.5px solid color-mix(in srgb, var(--lumina-secondary) 45%, transparent) !important;
+  font-size: 1.5em !important;
+  line-height: 1.45 !important;
+  font-weight: 600 !important;
+  text-align: left !important;
+  text-indent: 0 !important;
+}

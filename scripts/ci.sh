@@ -83,13 +83,14 @@ case "$1" in
     # Intel 云端机器上，网页进程会把界面测试拖到超时，EPUB 流程改由 epub-ui 在苹果芯片上跑。
     SKIP=()
     warm_up
-    if [ "$(uname -m)" = x86_64 ]; then SKIP=(-skip-testing:LuminaReaderUITests/ReaderFlowTests/testEPUBFlow); fi
+    if [ "$(uname -m)" = x86_64 ]; then SKIP=(-skip-testing:LuminaReaderUITests/ReaderFlowTests/testEPUBFlow -skip-testing:LuminaReaderUITests/ReaderFlowTests/testEPUBPageTurnStyles); fi
     run ui "${COMMON[@]}" -destination "$DESTINATION" -only-testing:LuminaReaderUITests ${SKIP[@]+"${SKIP[@]}"} \
       -resultBundlePath build/results/ui.xcresult test-without-building
     ;;
   epub-ui)
     warm_up
     run ui "${COMMON[@]}" -destination "$DESTINATION" -only-testing:LuminaReaderUITests/ReaderFlowTests/testEPUBFlow \
+      -only-testing:LuminaReaderUITests/ReaderFlowTests/testEPUBPageTurnStyles \
       -resultBundlePath build/results/ui.xcresult test-without-building
     ;;
   # 把某一项测试连做多遍，用来查时好时坏的问题，例如：repeat LuminaReaderUITests/ReaderFlowTests/testTXTSelection 8

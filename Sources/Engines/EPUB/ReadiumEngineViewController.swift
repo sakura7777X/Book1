@@ -255,14 +255,26 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
 
     private func updateCaptions() async {
         guard let location = navigator?.currentLocation else { return }
-        let progression = progression(of: location)
-        let script = "[Math.round(Math.abs(scrollX) / innerWidth) + 1, Math.max(1, Math.round(document.scrollingElement.scrollWidth / innerWidth))]"
-        var pages = [1, 1]
-        if case let .success(value) = await navigator?.evaluateJavaScript(script), let numbers = value as? [NSNumber], numbers.count == 2 {
-            pages = numbers.map(\.intValue)
+        var title = title(of: location)
+        var progression = progression(of: location)
+        let script = """
+        [String(Math.round(Math.abs(scrollX) / innerWidth) + 1), \
+        String(Math.max(1, Math.round(document.scrollingElement.scrollWidth / innerWidth))), location.pathname]
+        """
+        var page = 1, total = 1
+        if case let .success(value) = await navigator?.evaluateJavaScript(script), let parts = value as? [String], parts.count == 3 {
+            total = Int(parts[1]) ?? 1
+            page = min(Int(parts[0]) ?? 1, total)
+            // 刚跨进新的一章时，Readium 要等前后章都加载完才报告新位置；先按网页自己的地址显示，免得页眉慢半拍。
+            let href = location.href.removingFragment().string
+            if !parts[2].hasSuffix("/" + href), let index = sections.firstIndex(where: { parts[2].hasSuffix("/" + $0.href.string) }) {
+                let end = index + 1 < sections.count ? sections[index + 1].progression : 1
+                title = sections[index].title
+                progression = sections[index].progression + (end - sections[index].progression) * Double(page - 1) / Double(total)
+            }
         }
-        footerLabel.text = PageCaption.footerText(page: min(pages[0], pages[1]), total: pages[1], progression: progression)
-        headerLabel.text = title(of: location)
+        footerLabel.text = PageCaption.footerText(page: page, total: total, progression: progression)
+        headerLabel.text = title
         footerLabel.accessibilityLabel = footerLabel.text
     }
 
@@ -298,6 +310,7 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
             let moved = forward ? await navigator.goForward(options: options) : await navigator.goBackward(options: options)
             pendingTurns -= 1
             if moved {
+                await updateCaptions()
                 engineDelegate?.engineDidFinishPageTurn(self)
             } else {
                 impact.impactOccurred(intensity: 0.6)

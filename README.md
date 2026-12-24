@@ -15,8 +15,12 @@ iOS 16.5+ 的本地电子书阅读器：读 TXT 和 EPUB，纸感排版，菜单
 
 ## 安装到 iPhone
 
-云端每次编译都会产出**未签名**的安装包 `LuminaReader-unsigned.ipa`（仓库页面 → Actions → 最新一次成功的 CI → 页面底部 Artifacts）。
-iPhone 不能直接安装未签名的包，需要先用自己的 Apple ID 签名，常见工具有 Sideloadly、AltStore。免费 Apple ID 签的包 7 天后需要重签，重签不会丢书。
+安装包在仓库的 [发布页](https://github.com/sakura7777X/Book1/releases/latest)，文件名是 `LuminaReader.ipa`。
+
+- **有巨魔（TrollStore）**：手机上下载后，在“文件”里长按它，选“共享”→“TrollStore”→“Install”。不用证书，不会过期。巨魔支持到 iOS 16.6.1，另有 16.7 RC 和 17.0；本 App 最低 iOS 16.5。
+- **没有巨魔**：先用自己的 Apple ID 签名，常见工具有 Sideloadly、AltStore。免费 Apple ID 签的包 7 天后需要重签，重签不会丢书。
+
+云端每次编译都会用 `scripts/check_ipa.py` 按巨魔的要求检查安装包：架构、最低系统、权限、资源是否齐全。
 
 ## 自己编译
 
@@ -28,11 +32,11 @@ xcodegen generate            # 按 project.yml 生成 LuminaReader.xcodeproj
 open LuminaReader.xcodeproj  # 选自己的开发者账号（Signing & Capabilities）后运行
 ```
 
-只要一个未签名的安装包：
+只要一个安装包：
 
 ```bash
 xcodegen generate
-scripts/build_ipa.sh         # 结果在 build/ipa/LuminaReader-unsigned.ipa
+scripts/build_ipa.sh         # 结果在 build/ipa/LuminaReader.ipa
 ```
 
 Xcode 26 起，编译玻璃着色器的工具要单独装一次：`xcodebuild -downloadComponent MetalToolchain`。

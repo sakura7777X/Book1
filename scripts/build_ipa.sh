@@ -1,5 +1,5 @@
 #!/bin/bash
-# 生成未签名的 .ipa（需要在 Mac 上、装好 Xcode 与 XcodeGen）。
+# 生成 .ipa（需要在 Mac 上、装好 Xcode 与 XcodeGen）。不用任何证书，可直接用巨魔安装，也可以再用自己的 Apple ID 签名。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 PACKAGES="${PACKAGES:-$PWD/build/packages}"
@@ -17,7 +17,8 @@ fi
 rm -rf build/payload && mkdir -p build/payload/Payload
 cp -R build/LuminaReader.xcarchive/Products/Applications/LuminaReader.app build/payload/Payload/
 APP=build/payload/Payload/LuminaReader.app
-/usr/libexec/PlistBuddy -c "Print :MinimumOSVersion" "$APP/Info.plist"
+# 临时签名只为带上权限清单：完全没有清单时，巨魔会自动补上调试权限，iOS 16 就会要求打开“开发者模式”。
+codesign --force --sign - --generate-entitlement-der --entitlements scripts/entitlements.plist "$APP"
 rm -f build/ipa/*.ipa
-(cd build/payload && /usr/bin/zip -qry ../ipa/LuminaReader-unsigned.ipa Payload)
-ls -lh build/ipa
+(cd build/payload && /usr/bin/zip -qry ../ipa/LuminaReader.ipa Payload)
+/usr/bin/python3 scripts/check_ipa.py build/ipa/LuminaReader.ipa

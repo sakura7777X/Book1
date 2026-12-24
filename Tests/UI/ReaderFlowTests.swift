@@ -118,6 +118,88 @@ final class ReaderFlowTests: XCTestCase {
         XCTAssertEqual(element("txt.page").label, position, "重启后没有回到原来的位置")
     }
 
+    private func drag(_ from: (CGFloat, CGFloat), _ to: (CGFloat, CGFloat)) {
+        app.coordinate(withNormalizedOffset: CGVector(dx: from.0, dy: from.1)).press(
+            forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: to.0, dy: to.1)),
+            withVelocity: .slow, thenHoldForDuration: 0.3
+        )
+        sleep(2)
+    }
+
+    /// EPUB：在设置页选好方式，打开书确认真的生效，再用手指拖、在外观面板里换。
+    func testEPUBPageTurnStyles() throws {
+        launch(importing: [try epub])
+        XCTAssertTrue(element("book.远山来信").waitForExistence(timeout: 30))
+        element("more").tap()
+        app.buttons["设置"].tap()
+        let picker = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '翻页方式'")).firstMatch
+        XCTAssertTrue(picker.waitForExistence(timeout: 10))
+        picker.tap()
+        app.buttons["覆盖"].firstMatch.tap()
+        sleep(1)
+        app.navigationBars.buttons.firstMatch.tap()
+
+        open("远山来信", page: "epub.page")
+        sleep(3)
+        for _ in 0 ..< 2 {
+            tap(x: 0.9)
+            sleep(3)
+        }
+        for name in ["覆盖", "仿真", "滑动"] {
+            tap(x: 0.5, y: 0.6)
+            XCTAssertTrue(element("hud.appearance").waitForExistence(timeout: 15))
+            element("hud.appearance").tap()
+            let choice = app.segmentedControls.buttons[name]
+            XCTAssertTrue(choice.waitForExistence(timeout: 15))
+            if name == "覆盖" { XCTAssertTrue(choice.isSelected, "设置页里选的“覆盖”没有带进书里") }
+            choice.tap()
+            sleep(1)
+            tap(x: 0.5, y: 0.12)
+            sleep(3)
+
+            let before = element("epub.footer").label
+            drag((0.92, 0.8), (0.75, 0.78))
+            sleep(2)
+            XCTAssertEqual(element("epub.footer").label, before, "\(name)：拖一点就松手应当退回")
+            drag((0.92, 0.8), (0.2, 0.7))
+            sleep(2)
+            XCTAssertNotEqual(element("epub.footer").label, before, "\(name)：拖过去应当翻页")
+            drag((0.08, 0.8), (0.8, 0.78))
+            sleep(2)
+            XCTAssertEqual(element("epub.footer").label, before, "\(name)：往回拖应当回到上一页")
+            shot("29-EPUB-拖动后-\(name)")
+        }
+    }
+
+    /// 用手指真的拖一遍：翻过去、退回来，并在外观面板里切换三种方式。
+    func testPageTurnStyles() throws {
+        launch(importing: [try txt])
+        open("山海旅人", page: "txt.page")
+        for (index, name) in ["仿真", "覆盖", "滑动"].enumerated() {
+            tap(x: 0.5)
+            XCTAssertTrue(element("hud.appearance").waitForExistence(timeout: 10))
+            element("hud.appearance").tap()
+            let choice = app.segmentedControls.buttons[name]
+            XCTAssertTrue(choice.waitForExistence(timeout: 10), "外观面板里没有“\(name)”")
+            choice.tap()
+            sleep(1)
+            if index == 0 { shot("17-TXT-三种翻页的选择") }
+            XCTAssertTrue(choice.isSelected)
+            tap(x: 0.5, y: 0.12)
+            sleep(2)
+
+            let before = element("txt.page").label
+            drag((0.92, 0.8), (0.75, 0.78))
+            XCTAssertEqual(element("txt.page").label, before, "\(name)：拖一点就松手应当退回")
+            drag((0.92, 0.8), (0.2, 0.7))
+            let after = element("txt.page").label
+            XCTAssertNotEqual(after, before, "\(name)：拖过去应当翻页")
+            drag((0.08, 0.8), (0.8, 0.78))
+            XCTAssertEqual(element("txt.page").label, before, "\(name)：往回拖应当回到上一页")
+        }
+        shot("18-TXT-拖动翻页后")
+    }
+
     func testTXTSelection() throws {
         launch(importing: [try txt])
         open("山海旅人", page: "txt.page")
@@ -149,6 +231,44 @@ final class ReaderFlowTests: XCTestCase {
         element("note.save").tap()
         sleep(1)
         shot("16-TXT-带批注")
+    }
+
+    /// 盖着旧版安装之后：书、封面、进度都还在。只在升级检查里跑，见 `scripts/check_upgrade.sh`。
+    func testKeepsBooksAfterUpgrade() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["LUMINA_UPGRADE"] == "1", "只在升级检查里跑")
+        app.launchEnvironment["LUMINA_RESET"] = "0"
+        app.launch()
+        let book = element("book.山海旅人")
+        XCTAssertTrue(book.waitForExistence(timeout: 60), "升级后书不见了")
+        XCTAssertTrue(element("book.远山来信").exists)
+        XCTAssertTrue(book.label.contains("已读"), "升级后进度不见了：\(book.label)")
+        sleep(1)
+        shot("80-升级后-书架")
+        open("山海旅人", page: "txt.page")
+        shot("81-升级后-接着读")
+        let page = element("txt.page").label
+        tap(x: 0.9)
+        sleep(2)
+        XCTAssertNotEqual(element("txt.page").label, page)
+    }
+
+    /// 同上，这次看 EPUB：旧版停在第四章，新版要从那里接着读，仿真翻页也能用。
+    func testKeepsEPUBAfterUpgrade() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["LUMINA_UPGRADE"] == "1", "只在升级检查里跑")
+        app.launchEnvironment["LUMINA_RESET"] = "0"
+        app.launch()
+        let book = element("book.远山来信")
+        XCTAssertTrue(book.waitForExistence(timeout: 60), "升级后书不见了")
+        XCTAssertTrue(book.label.contains("已读"), "升级后进度不见了：\(book.label)")
+        open("远山来信", page: "epub.page")
+        sleep(3)
+        shot("82-升级后-EPUB接着读")
+        XCTAssertTrue(app.webViews.staticTexts["第四章 钟声"].firstMatch.waitForExistence(timeout: 20), "没有回到第四章")
+        let footer = element("epub.footer").label
+        drag((0.92, 0.8), (0.2, 0.7))
+        sleep(2)
+        XCTAssertNotEqual(element("epub.footer").label, footer)
+        shot("83-升级后-EPUB翻页后")
     }
 
     func testEPUBFlow() throws {

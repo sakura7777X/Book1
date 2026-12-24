@@ -36,8 +36,8 @@ final class CoreTextPageView: UIView {
     private let endHandle = SelectionHandle(isStart: false)
     private(set) var selection: NSRange?
 
-    /// 覆盖翻页时右侧的投影。
-    private let edgeShadow = CAGradientLayer()
+    /// 覆盖翻页时右侧的纸边与投影。
+    private let edge = SheetEdgeView()
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -49,13 +49,6 @@ final class CoreTextPageView: UIView {
         startHandle.isHidden = true
         endHandle.isHidden = true
 
-        edgeShadow.colors = [UIColor(white: 0, alpha: 0.22).cgColor, UIColor(white: 0, alpha: 0.06).cgColor, UIColor.clear.cgColor]
-        edgeShadow.locations = [0, 0.35, 1]
-        edgeShadow.startPoint = CGPoint(x: 0, y: 0.5)
-        edgeShadow.endPoint = CGPoint(x: 1, y: 0.5)
-        edgeShadow.opacity = 0
-        layer.addSublayer(edgeShadow)
-
         isAccessibilityElement = true
         accessibilityTraits = [.staticText, .causesPageTurn]
     }
@@ -63,12 +56,9 @@ final class CoreTextPageView: UIView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    var showsEdgeShadow = false {
+    var showsEdge = false {
         didSet {
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            edgeShadow.opacity = showsEdgeShadow ? 1 : 0
-            CATransaction.commit()
+            if showsEdge { edge.attach(to: self, theme: theme) } else { edge.isHidden = true }
         }
     }
 
@@ -76,7 +66,6 @@ final class CoreTextPageView: UIView {
         super.layoutSubviews()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        edgeShadow.frame = CGRect(x: bounds.maxX, y: 0, width: 18, height: bounds.height)
         selectionLayer.frame = bounds
         CATransaction.commit()
     }

@@ -306,7 +306,7 @@ final class ReaderContainerViewController: UIViewController {
 
     private func showAppearance() {
         let sheet = AppearanceSheetViewController(
-            sampler: sampler, themeStore: themeStore, fontRegistry: container.fontRegistry, showsPageTurnStyle: book.format == .txt
+            sampler: sampler, themeStore: themeStore, fontRegistry: container.fontRegistry
         )
         sheet.onManageFonts = { [weak self] in self?.showFontManagement() }
         present(panel: sheet)

@@ -39,6 +39,9 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
     private var openingTask: Task<Void, Never>?
     /// 重开书或跳章时要去的位置。核对好之前，Readium 中途报来的位置都不算数。
     private var restoring: Locator?
+    /// 已经核对过、用户还没动过的位置。Readium 之后又把网页弹回章首时，据此再摆正，最多三次。
+    private var anchor: Locator?
+    private var anchorRepairs = 0
     private var pendingTurns = 0
 
     /// 网页、页眉和页脚都放在这里，翻页时整块拍下来。
@@ -157,6 +160,7 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
         navigator.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         contentView.insertSubview(navigator.view, at: 0)
         navigator.didMove(toParent: self)
+        navigator.view.alpha = restoring == nil ? 1 : 0
         applyColors()
         applyHighlights()
         navigator.observeDecorationInteractions(inGroup: Self.highlightGroup) { [weak self] event in
@@ -175,6 +179,7 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
         guard isViewLoaded else { return }
         if marginChanged { view.setNeedsLayout() }
         guard let navigator else { return applyColors() }
+        anchor = nil
         let font = fontRegistry.font(id: typography.fontID)
         if !declaredFonts.contains(font) {
             // 打开这本书之后才导入的字体：需要重建翻页器才能用上。
@@ -293,7 +298,13 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
     /// 所以等排版稳定下来，再核对是不是停在该去的那一页，不是就重新跳。被新的跳转取代时返回 false。
     @discardableResult
     private func settle(on target: Locator) async -> Bool {
-        defer { if restoring == target { restoring = nil } }
+        defer {
+            if restoring == target {
+                restoring = nil
+                anchor = target
+                reveal()
+            }
+        }
         let within = target.locations.progression ?? 0
         let path = "/" + target.href.removingFragment().string
         var total = 0, steady = 0, jumps = 0, shown = 0
@@ -318,15 +329,25 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
         return restoring == target
     }
 
+    /// 核对页码期间先不露出网页，免得闪一下别的页。
+    private func reveal() {
+        guard let page = navigator?.view, page.alpha < 1 else { return }
+        UIView.animate(withDuration: 0.12) { page.alpha = 1 }
+    }
+
     /// 跳到指定位置，并立即上报。翻页动画进行中 Readium 会拒绝跳转，稍等再试。
     private func jump(to target: Locator) async {
         guard let navigator else { return }
         restoring = nil
+        anchor = nil
+        anchorRepairs = 0
         stage.hurry()
         await turnTask?.value
         clearSelection()
         // 笔记和搜索按文字定位，由 Readium 自己找；只有按进度跳的才要核对页码。
         let checks = (target.locations.progression ?? 0) > 0 && target.text.highlight == nil && target.locations.fragments.isEmpty
+        let crosses = target.href.removingFragment().string != (reported ?? navigator.currentLocation)?.href.removingFragment().string
+        if checks, crosses { navigator.view.alpha = 0 } else { reveal() }
         for _ in 0 ..< 20 {
             restoring = checks ? target : nil
             if await navigator.go(to: target, options: .none) {
@@ -346,6 +367,7 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
             restoring = nil
             try? await Task.sleep(nanoseconds: 100_000_000)
         }
+        reveal()
     }
 
     /// 按网页的地址和页码算出当前位置，不等 Readium 通知。
@@ -444,6 +466,7 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
     /// Readium 翻页期间会忽略新的指令，所以排队逐个执行，连点时改成无动画追赶。
     private func enqueueTurn(forward: Bool) {
         guard let navigator, pendingTurns < 6 else { return }
+        anchor = nil
         clearSelection()
         stage.hurry()
         pendingTurns += 1
@@ -452,6 +475,7 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
             await previous?.value
             await self?.openingTask?.value
             guard let self else { return }
+            anchor = nil
             if pendingTurns == 1, stagedStyle != nil {
                 await playTurn(forward ? .forward : .backward)
                 pendingTurns -= 1
@@ -751,6 +775,16 @@ extension ReadiumEngineViewController: EPUBNavigatorDelegate {
             return
         }
         guard restoring == nil else { return }
+        if let anchor, locator.locations.progression == 0, anchorRepairs < 3,
+           locator.href.removingFragment().string == anchor.href.removingFragment().string {
+            anchorRepairs += 1
+            restoring = anchor
+            openingTask = Task { [weak self] in
+                guard let self, await settle(on: anchor), let place = reported else { return }
+                await report(place)
+            }
+            return
+        }
         clearSelection()
         Task {
             await report(locator)
@@ -787,6 +821,7 @@ extension ReadiumEngineViewController: EPUBNavigatorDelegate {
 
 extension ReadiumEngineViewController: UIGestureRecognizerDelegate {
     func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+        if gesture === pan { anchor = nil }
         guard gesture === pan, stagedStyle != nil, !hasSelection, navigator != nil else { return false }
         let velocity = pan.velocity(in: view)
         return abs(velocity.x) > abs(velocity.y)

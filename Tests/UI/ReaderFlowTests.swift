@@ -187,6 +187,25 @@ final class ReaderFlowTests: XCTestCase {
         shot("16-TXT-带批注")
     }
 
+    /// 盖着旧版安装之后：书、封面、进度都还在。只在升级检查里跑，见 `scripts/check_upgrade.sh`。
+    func testKeepsBooksAfterUpgrade() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["LUMINA_UPGRADE"] == "1", "只在升级检查里跑")
+        app.launchEnvironment["LUMINA_RESET"] = "0"
+        app.launch()
+        let book = element("book.山海旅人")
+        XCTAssertTrue(book.waitForExistence(timeout: 60), "升级后书不见了")
+        XCTAssertTrue(element("book.远山来信").exists)
+        XCTAssertTrue(book.label.contains("已读"), "升级后进度不见了：\(book.label)")
+        sleep(1)
+        shot("80-升级后-书架")
+        open("山海旅人", page: "txt.page")
+        shot("81-升级后-接着读")
+        let page = element("txt.page").label
+        tap(x: 0.9)
+        sleep(2)
+        XCTAssertNotEqual(element("txt.page").label, page)
+    }
+
     func testEPUBFlow() throws {
         launch(importing: [try epub])
         open("远山来信", page: "epub.page")

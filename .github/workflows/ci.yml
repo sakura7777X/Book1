@@ -129,9 +129,33 @@ jobs:
         with:
           path: build/packages
           key: spm-${{ hashFiles('project.yml') }}
-      - name: 打包未签名 ipa
+      - name: 打包 ipa 并按巨魔的要求检查
         run: scripts/build_ipa.sh
       - uses: actions/upload-artifact@v7
         with:
-          name: LuminaReader-unsigned-ipa
+          name: LuminaReader-ipa
           path: build/ipa/*.ipa
+
+  # 提交说明带 [release] 时，等测试都通过，把安装包放到发布页，手机可以直接下载。
+  release:
+    needs: [test, ios16, ipa]
+    if: ${{ !cancelled() && !failure() && github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release]') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: 发布
+        run: |
+          gh run download "$GITHUB_RUN_ID" -n LuminaReader-ipa
+          tag="v$(sed -n 's/.*MARKETING_VERSION: "\(.*\)"/\1/p' project.yml)"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            gh release upload "$tag" LuminaReader.ipa --clobber
+          else
+            gh release create "$tag" LuminaReader.ipa --target "$GITHUB_SHA" --title "LuminaReader $tag" --notes-file scripts/release_notes.md
+          fi
+          gh release view "$tag" --json url,assets --jq '.url, (.assets[] | "\(.name) \(.size) \(.url)")'

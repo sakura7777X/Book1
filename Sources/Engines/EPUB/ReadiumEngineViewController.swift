@@ -8,6 +8,7 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
     private struct Section {
         var href: AnyURL
         var title: String
+        var level: Int
         var progression: Double
     }
 
@@ -157,10 +158,13 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
         navigator.submitPreferences(ReadiumStyleInjector.preferences(theme: theme, typography: typography, font: font, isCJK: isCJK))
         applyColors()
         Task {
-            // 等网页重新排完版再更新页码与玻璃背景。
-            try? await Task.sleep(nanoseconds: 260_000_000)
-            await updateCaptions()
-            engineDelegate?.engineDidFinishPageTurn(self)
+            // 等网页重新排完版再更新页码与玻璃背景。网页何时重绘完没有通知，隔一会儿再补一次，
+            // 否则玻璃里可能还留着上一套主题的颜色。
+            for delay in [260, 450, 800] as [UInt64] {
+                try? await Task.sleep(nanoseconds: delay * 1_000_000)
+                await updateCaptions()
+                engineDelegate?.engineDidFinishPageTurn(self)
+            }
         }
     }
 
@@ -193,7 +197,13 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
             tableOfContents.append(TOCItem(
                 id: "\(index)", title: name, level: entry.level, locatorJSON: locator.description, progression: progression
             ))
-            if let progression { sections.append(Section(href: locator.href.removingFragment(), title: name, progression: progression)) }
+            // 每个文件只取一个标题。“上卷”和“第一章”常指向同一个文件，此时要更具体的那一个。
+            let href = locator.href.removingFragment()
+            if let last = sections.last, last.href.string == href.string {
+                if entry.level > last.level { sections[sections.count - 1] = Section(href: href, title: name, level: entry.level, progression: last.progression) }
+            } else if let progression {
+                sections.append(Section(href: href, title: name, level: entry.level, progression: progression))
+            }
         }
     }
 
@@ -257,7 +267,10 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
     }
 
     private func title(of location: Locator) -> String? {
-        location.title ?? location.locations.totalProgression.flatMap { chapterTitle(atProgression: $0) } ?? book?.title
+        let href = location.href.removingFragment().string
+        return sections.first { $0.href.string == href }?.title
+            ?? location.locations.totalProgression.flatMap { chapterTitle(atProgression: $0) }
+            ?? location.title ?? book?.title
     }
 
     private func progression(of location: Locator) -> Double {

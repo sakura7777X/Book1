@@ -250,6 +250,7 @@ final class EPUBEngineTests: XCTestCase {
         try await wait("跳到第五章") { recorder.title == "第五章 靠岸" }
         let before = try XCTUnwrap(recorder.locator)
         engine.goNextPage()
+        XCTAssertEqual(engine.chapterTitle(atProgression: 0.13), "第一章 雾中的码头", "同一处的“上卷”和“第一章”应显示章名")
         try await wait("翻到下一页") { recorder.locator != before }
         let locator = try XCTUnwrap(recorder.locator)
         XCTAssertEqual(recorder.title, "第五章 靠岸", "跳章后马上翻页，不应跳过这一章")
@@ -326,6 +327,7 @@ final class EPUBEngineTests: XCTestCase {
         try await shot("53-EPUB-玻璃菜单")
         for theme in [ReaderTheme.parchment, .pineSoot, .inkNight] {
             container.themeStore.theme = theme
+            try await Task.sleep(nanoseconds: 1_000_000_000)
             try await shot("54-EPUB-\(theme.rawValue)")
         }
         reader.engineDidToggleHUD(engine)

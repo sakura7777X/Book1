@@ -332,6 +332,8 @@ final class ReaderFlowTests: XCTestCase {
         sleep(1)
         shot("31-长按菜单")
         app.buttons["重命名"].tap()
+        // 第一次弹键盘时系统要现装载一批组件；测试工具此刻去读界面，会和它抢同一把锁，在慢机器上卡到超时。
+        sleep(15)
         let field = app.textFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 20))
         app.buttons["取消"].firstMatch.tap()

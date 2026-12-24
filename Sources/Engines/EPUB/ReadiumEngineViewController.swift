@@ -29,6 +29,10 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
 
     private var tableOfContents: [TOCItem] = []
     private var sections: [Section] = []
+    /// 每个正文文件在全书中的起点，按阅读顺序排列。
+    private var fileStarts: [(href: String, start: Double)] = []
+    /// 最近一次上报给阅读页的位置。Readium 要等前后章都加载完才报告新位置，跳章、跨章时由这里先行补上。
+    private var reported: Locator?
     private var highlights: [Highlight] = []
     private var hasSelection = false
     private var turnTask: Task<Void, Never>?
@@ -182,9 +186,13 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
         if links.isEmpty { links = publication.readingOrder.map { ($0, 0) } }
 
         var starts: [String: Double] = [:]
+        fileStarts = []
         if case let .success(positions) = await publication.positionsByReadingOrder() {
             for (link, group) in zip(publication.readingOrder, positions) {
-                starts[link.url().removingFragment().string] = group.first?.locations.totalProgression
+                guard let start = group.first?.locations.totalProgression else { continue }
+                let href = link.url().removingFragment().string
+                starts[href] = start
+                fileStarts.append((href, start))
             }
         }
         tableOfContents = []
@@ -220,20 +228,85 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
         return try? Locator(json: value, warnings: nil)
     }
 
-    var currentLocatorJSON: String? { navigator?.currentLocation?.description }
+    var currentLocatorJSON: String? { (reported ?? navigator?.currentLocation)?.description }
 
-    func navigate(toLocatorJSON locatorJSON: String) async {
-        guard let navigator, let locator = Self.locator(locatorJSON) else { return }
-        clearSelection()
-        _ = await navigator.go(to: locator, options: .none)
+    /// 某个文件内的进度换算成全书进度。
+    private func totalProgression(href: String, within: Double) -> Double? {
+        guard let index = fileStarts.firstIndex(where: { $0.href == href }) else { return nil }
+        let end = index + 1 < fileStarts.count ? fileStarts[index + 1].start : 1
+        return fileStarts[index].start + (end - fileStarts[index].start) * min(1, max(0, within))
+    }
+
+    private func report(_ locator: Locator) async {
+        reported = locator
+        await updateCaptions()
+        // 等待期间又去了别处，这次就不用报了。
+        guard reported == locator else { return }
+        engineDelegate?.engine(
+            self, didUpdateProgress: progression(of: locator), chapterTitle: title(of: locator), locatorJSON: locator.description
+        )
         engineDelegate?.engineDidFinishPageTurn(self)
     }
 
-    func navigate(toProgression progression: Double) async {
-        guard let navigator, let locator = await publication?.locate(progression: min(1, max(0, progression))) else { return }
+    /// 跳到指定位置，并立即上报。翻页动画进行中 Readium 会拒绝跳转，稍等再试。
+    private func jump(to target: Locator) async {
+        guard let navigator else { return }
         clearSelection()
-        _ = await navigator.go(to: locator, options: .none)
-        engineDelegate?.engineDidFinishPageTurn(self)
+        for _ in 0 ..< 20 {
+            if await navigator.go(to: target, options: .none) {
+                var locator = target
+                if locator.locations.totalProgression == nil {
+                    locator.locations.totalProgression = totalProgression(
+                        href: target.href.removingFragment().string, within: target.locations.progression ?? 0
+                    )
+                }
+                return await report(locator)
+            }
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+    }
+
+    /// 翻页跨进了另一章时，先按网页的地址上报新位置。
+    private func reportIfChapterChanged(forward: Bool) async {
+        guard let page = await pageState(), let old = (reported ?? navigator?.currentLocation)?.href.removingFragment().string,
+              !page.path.hasSuffix("/" + old),
+              let link = publication?.readingOrder.first(where: { page.path.hasSuffix("/" + $0.url().removingFragment().string) })
+        else { return }
+        let href = link.url().removingFragment()
+        let within = forward ? 0 : Double(page.total - 1) / Double(page.total)
+        await report(Locator(
+            href: href, mediaType: link.mediaType ?? .xhtml,
+            locations: .init(progression: within, totalProgression: totalProgression(href: href.string, within: within))
+        ))
+    }
+
+    private struct PageState {
+        var page: Int
+        var total: Int
+        var path: String
+    }
+
+    /// 向当前网页问页码；网页还没加载好时返回 nil。
+    private func pageState() async -> PageState? {
+        let script = """
+        document.readyState === 'complete' ? [String(Math.round(Math.abs(scrollX) / innerWidth) + 1), \
+        String(Math.max(1, Math.round(document.scrollingElement.scrollWidth / innerWidth))), location.pathname] : []
+        """
+        guard
+            case let .success(value) = await navigator?.evaluateJavaScript(script), let parts = value as? [String], parts.count == 3,
+            let page = Int(parts[0]), let total = Int(parts[1]), parts[2].count > 1
+        else { return nil }
+        return PageState(page: min(page, total), total: total, path: parts[2])
+    }
+
+    func navigate(toLocatorJSON locatorJSON: String) async {
+        guard let locator = Self.locator(locatorJSON) else { return }
+        await jump(to: locator)
+    }
+
+    func navigate(toProgression progression: Double) async {
+        guard let locator = await publication?.locate(progression: min(1, max(0, progression))) else { return }
+        await jump(to: locator)
     }
 
     func currentExcerpt() async -> String {
@@ -254,27 +327,10 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
     }
 
     private func updateCaptions() async {
-        guard let location = navigator?.currentLocation else { return }
-        var title = title(of: location)
-        var progression = progression(of: location)
-        let script = """
-        [String(Math.round(Math.abs(scrollX) / innerWidth) + 1), \
-        String(Math.max(1, Math.round(document.scrollingElement.scrollWidth / innerWidth))), location.pathname]
-        """
-        var page = 1, total = 1
-        if case let .success(value) = await navigator?.evaluateJavaScript(script), let parts = value as? [String], parts.count == 3 {
-            total = Int(parts[1]) ?? 1
-            page = min(Int(parts[0]) ?? 1, total)
-            // 刚跨进新的一章时，Readium 要等前后章都加载完才报告新位置；先按网页自己的地址显示，免得页眉慢半拍。
-            let href = location.href.removingFragment().string
-            if !parts[2].hasSuffix("/" + href), let index = sections.firstIndex(where: { parts[2].hasSuffix("/" + $0.href.string) }) {
-                let end = index + 1 < sections.count ? sections[index + 1].progression : 1
-                title = sections[index].title
-                progression = sections[index].progression + (end - sections[index].progression) * Double(page - 1) / Double(total)
-            }
-        }
-        footerLabel.text = PageCaption.footerText(page: page, total: total, progression: progression)
-        headerLabel.text = title
+        guard let location = reported ?? navigator?.currentLocation else { return }
+        let page = await pageState()
+        footerLabel.text = PageCaption.footerText(page: page?.page ?? 1, total: page?.total ?? 1, progression: progression(of: location))
+        headerLabel.text = title(of: location)
         footerLabel.accessibilityLabel = footerLabel.text
     }
 
@@ -287,7 +343,7 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
 
     private func progression(of location: Locator) -> Double {
         // 最后一页显示 100%。Readium 给出的是页首位置，所以要看可见范围的末端。
-        if let end = navigator?.viewport?.progression.upperBound, end >= 0.9995 { return 1 }
+        if location == navigator?.currentLocation, let end = navigator?.viewport?.progression.upperBound, end >= 0.9995 { return 1 }
         return location.locations.totalProgression ?? 0
     }
 
@@ -310,7 +366,7 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
             let moved = forward ? await navigator.goForward(options: options) : await navigator.goBackward(options: options)
             pendingTurns -= 1
             if moved {
-                await updateCaptions()
+                await reportIfChapterChanged(forward: forward)
                 engineDelegate?.engineDidFinishPageTurn(self)
             } else {
                 impact.impactOccurred(intensity: 0.6)
@@ -413,11 +469,7 @@ extension ReadiumEngineViewController: EPUBNavigatorDelegate {
     func navigator(_ navigator: any Navigator, locationDidChange locator: Locator) {
         clearSelection()
         Task {
-            await updateCaptions()
-            engineDelegate?.engine(
-                self, didUpdateProgress: progression(of: locator), chapterTitle: title(of: locator), locatorJSON: locator.description
-            )
-            engineDelegate?.engineDidFinishPageTurn(self)
+            await report(locator)
         }
     }
 

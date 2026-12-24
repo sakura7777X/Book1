@@ -64,7 +64,7 @@ jobs:
   # iOS 16 模拟器：苹果只提供到 16.4，所以这里临时把最低版本降到 16.4 来验证旧系统上的表现。
   ios16:
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[ios16]')
-    runs-on: macos-26
+    runs-on: macos-26-intel
     env:
       EXTRA_SETTINGS: IPHONEOS_DEPLOYMENT_TARGET=16.4
     steps:

@@ -280,6 +280,7 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
         turnTask = Task { [weak self] in
             await previous?.value
             guard let self else { return }
+            await waitForPagination()
             let options = NavigatorGoOptions(animated: pendingTurns == 1 && !UIAccessibility.isReduceMotionEnabled)
             let moved = forward ? await navigator.goForward(options: options) : await navigator.goBackward(options: options)
             pendingTurns -= 1
@@ -290,6 +291,31 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
                 engineDelegate?.engine(self, didReachBoundaryAtEnd: forward)
             }
         }
+    }
+
+    /// Readium 按网页视图的内容宽度判断本章还有没有下一页。刚跳章或刚改字号时，这个宽度会比
+    /// 网页里的真实排版慢半拍，此时翻页会误以为到了章末、直接跳到下一章，所以先等两边一致。
+    private func waitForPagination() async {
+        guard let navigator else { return }
+        for _ in 0 ..< 20 {
+            guard
+                case let .success(value) = await navigator.evaluateJavaScript("document.scrollingElement.scrollWidth"),
+                let width = (value as? NSNumber)?.doubleValue, let webView = visibleWebView(in: navigator.view)
+            else { return }
+            if abs(webView.scrollView.contentSize.width - width) < 2 { return }
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+    }
+
+    private func visibleWebView(in root: UIView) -> WKWebView? {
+        if let webView = root as? WKWebView {
+            let frame = webView.convert(webView.bounds, to: view)
+            return frame.contains(CGPoint(x: view.bounds.midX, y: view.bounds.midY)) ? webView : nil
+        }
+        for child in root.subviews {
+            if let found = visibleWebView(in: child) { return found }
+        }
+        return nil
     }
 
     // MARK: 划线与选区

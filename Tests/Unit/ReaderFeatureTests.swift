@@ -251,6 +251,7 @@ final class EPUBEngineTests: XCTestCase {
         engine.goNextPage()
         try await wait("翻到下一页") { recorder.locator != before }
         let locator = try XCTUnwrap(recorder.locator)
+        XCTAssertEqual(recorder.title, "第五章 靠岸", "跳章后马上翻页，不应跳过这一章")
         let progression = recorder.progression
         XCTAssertGreaterThan(progression, 0.4)
 

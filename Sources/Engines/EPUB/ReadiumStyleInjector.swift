@@ -45,9 +45,10 @@ enum ReadiumStyleInjector {
         return configuration
     }
 
-    /// 中文字体回退链。用户导入的字体以及从苹果下载的字体要带上文件，网页进程才读得到。
+    /// 中文字体回退链：其他字体 → 苹方 → 系统无衬线。Readium 会顺着每款字体的后备一路展开，
+    /// 所以只能单向，互相指来指去会无限循环。用户导入的字体以及从苹果下载的字体要带上文件，网页进程才读得到。
     private static func declaration(for font: ReaderFont) -> AnyHTMLFontFamilyDeclaration {
-        let fallbacks = ["PingFang SC", "Songti SC", "sans-serif"].filter { $0 != font.familyName }.map { FontFamily(rawValue: $0) }
+        let fallbacks = [FontFamily(rawValue: font.id == ReaderFont.pingFang.id ? "sans-serif" : ReaderFont.pingFang.familyName)]
         var faces: [CSSFontFace] = []
         if let url = font.fileURL ?? installedFile(of: font), let file = FileURL(url: url) {
             faces = [CSSFontFace(file: file, style: .normal, weight: .standard(.normal))]

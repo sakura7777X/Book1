@@ -36,6 +36,9 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
     private var highlights: [Highlight] = []
     private var hasSelection = false
     private var turnTask: Task<Void, Never>?
+    private var openingTask: Task<Void, Never>?
+    /// 重开书时要回到的位置。核对好之前，Readium 中途报来的位置都不算数。
+    private var restoring: Locator?
     private var pendingTurns = 0
 
     /// 网页、页眉和页脚都放在这里，翻页时整块拍下来。
@@ -126,8 +129,9 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
         highlights = (try? await repository.perform { try $0.highlights(bookId: book.id) }) ?? []
         await buildTableOfContents(publication)
         let start = initialLocatorJSON.flatMap(Self.locator)
+        if (start?.locations.progression ?? 0) > 0 { restoring = start }
         try installNavigator(at: start)
-        Task { [weak self] in await self?.reportOpening(at: start) }
+        openingTask = Task { [weak self] in await self?.reportOpening(at: start) }
     }
 
     private func installNavigator(at locator: Locator?) throws {
@@ -174,7 +178,7 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
         let font = fontRegistry.font(id: typography.fontID)
         if !declaredFonts.contains(font) {
             // 打开这本书之后才导入的字体：需要重建翻页器才能用上。
-            try? installNavigator(at: navigator.currentLocation)
+            try? installNavigator(at: restoring ?? navigator.currentLocation)
             return
         }
         navigator.submitPreferences(ReadiumStyleInjector.preferences(theme: theme, typography: typography, font: font, isCJK: isCJK))
@@ -246,7 +250,7 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
         return try? Locator(json: value, warnings: nil)
     }
 
-    var currentLocatorJSON: String? { (reported ?? navigator?.currentLocation)?.description }
+    var currentLocatorJSON: String? { (reported ?? restoring ?? navigator?.currentLocation)?.description }
 
     /// 某个文件内的进度换算成全书进度。
     private func totalProgression(href: String, within: Double) -> Double? {
@@ -274,22 +278,44 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
         if locator.locations.totalProgression == nil {
             locator.locations.totalProgression = totalProgression(href: locator.href.removingFragment().string, within: within)
         }
-        var settling = 0
-        while reported == nil, engineDelegate != nil {
-            if let page = await pageState() {
-                // 网页先停在第一页，随后才滚到上次读的那一页，稍等它滚完再取页码。
-                if page.page > 1 || within * Double(page.total) < 1 || settling >= 20 { break }
-                settling += 1
+        if let target = restoring {
+            await restorePage(of: target)
+            restoring = nil
+        } else {
+            while reported == nil, engineDelegate != nil, await pageState() == nil {
+                try? await Task.sleep(nanoseconds: 100_000_000)
             }
-            try? await Task.sleep(nanoseconds: 100_000_000)
         }
         guard reported == nil, engineDelegate != nil else { return }
         await report(locator)
     }
 
+    /// 网页刚显示时字体可能还没装好，总页数会变，这时跳过去会差一页。
+    /// 所以等排版稳定下来，再核对是不是停在上次读的那一页，不是就重新跳。
+    private func restorePage(of target: Locator) async {
+        let within = target.locations.progression ?? 0
+        let path = "/" + target.href.removingFragment().string
+        var total = 0, steady = 0, jumps = 0
+        for _ in 0 ..< 600 {
+            guard restoring != nil, engineDelegate != nil else { return }
+            if let page = await pageState(), page.path.hasSuffix(path) {
+                steady = page.hasFonts && page.total == total ? steady + 1 : 0
+                total = page.total
+                if steady >= 2 {
+                    let wanted = min(page.total, Int(within * Double(page.total) + 0.003) + 1)
+                    if page.page == wanted || jumps >= 5 { return }
+                    if await navigator?.go(to: target, options: .none) == true { jumps += 1 }
+                    steady = 0
+                }
+            }
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+    }
+
     /// 跳到指定位置，并立即上报。翻页动画进行中 Readium 会拒绝跳转，稍等再试。
     private func jump(to target: Locator) async {
         guard let navigator else { return }
+        restoring = nil
         stage.hurry()
         await turnTask?.value
         clearSelection()
@@ -331,19 +357,20 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
         var page: Int
         var total: Int
         var path: String
+        var hasFonts: Bool
     }
 
     /// 向当前网页问页码；网页还没加载好时返回 nil。
     private func pageState() async -> PageState? {
         let script = """
         document.readyState === 'complete' ? [String(Math.round(Math.abs(scrollX) / innerWidth) + 1), \
-        String(Math.max(1, Math.round(document.scrollingElement.scrollWidth / innerWidth))), location.pathname] : []
+        String(Math.max(1, Math.round(document.scrollingElement.scrollWidth / innerWidth))), location.pathname, document.fonts.status] : []
         """
         guard
-            case let .success(value) = await navigator?.evaluateJavaScript(script), let parts = value as? [String], parts.count == 3,
+            case let .success(value) = await navigator?.evaluateJavaScript(script), let parts = value as? [String], parts.count == 4,
             let page = Int(parts[0]), let total = Int(parts[1]), parts[2].count > 1
         else { return nil }
-        return PageState(page: min(page, total), total: total, path: parts[2])
+        return PageState(page: min(page, total), total: total, path: parts[2], hasFonts: parts[3] == "loaded")
     }
 
     func navigate(toLocatorJSON locatorJSON: String) async {
@@ -408,6 +435,7 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
         let previous = turnTask
         turnTask = Task { [weak self] in
             await previous?.value
+            await self?.openingTask?.value
             guard let self else { return }
             if pendingTurns == 1, stagedStyle != nil {
                 await playTurn(forward ? .forward : .backward)
@@ -584,7 +612,7 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
     }
 
     private func beginDrag(start: CGPoint, point: CGPoint) {
-        guard navigator != nil, pendingTurns == 0, abs(point.x - start.x) > 1, let style = stagedStyle else { return }
+        guard navigator != nil, restoring == nil, pendingTurns == 0, abs(point.x - start.x) > 1, let style = stagedStyle else { return }
         clearSelection()
         let turn = Turn(direction: point.x < start.x ? .forward : .backward, style: style, start: start)
         turn.lastPoint = point
@@ -707,6 +735,7 @@ extension ReadiumEngineViewController: EPUBNavigatorDelegate {
             turn.latest = locator
             return
         }
+        guard restoring == nil else { return }
         clearSelection()
         Task {
             await report(locator)

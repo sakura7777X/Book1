@@ -37,7 +37,7 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
     private var hasSelection = false
     private var turnTask: Task<Void, Never>?
     private var openingTask: Task<Void, Never>?
-    /// 重开书时要回到的位置。核对好之前，Readium 中途报来的位置都不算数。
+    /// 重开书或跳章时要去的位置。核对好之前，Readium 中途报来的位置都不算数。
     private var restoring: Locator?
     private var pendingTurns = 0
 
@@ -279,8 +279,7 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
             locator.locations.totalProgression = totalProgression(href: locator.href.removingFragment().string, within: within)
         }
         if let target = restoring {
-            await restorePage(of: target)
-            restoring = nil
+            await settle(on: target)
         } else {
             while reported == nil, engineDelegate != nil, await pageState() == nil {
                 try? await Task.sleep(nanoseconds: 100_000_000)
@@ -290,26 +289,33 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
         await report(locator)
     }
 
-    /// 网页刚显示时字体可能还没装好，总页数会变，这时跳过去会差一页。
-    /// 所以等排版稳定下来，再核对是不是停在上次读的那一页，不是就重新跳。
-    private func restorePage(of target: Locator) async {
+    /// 网页刚显示时还在排版，这时滚过去会落空，停在这一章的第一页或差一页。
+    /// 所以等排版稳定下来，再核对是不是停在该去的那一页，不是就重新跳。被新的跳转取代时返回 false。
+    @discardableResult
+    private func settle(on target: Locator) async -> Bool {
+        defer { if restoring == target { restoring = nil } }
         let within = target.locations.progression ?? 0
         let path = "/" + target.href.removingFragment().string
-        var total = 0, steady = 0, jumps = 0
+        var total = 0, steady = 0, jumps = 0, shown = 0
         for _ in 0 ..< 600 {
-            guard restoring != nil, engineDelegate != nil else { return }
-            if let page = await pageState(), page.path.hasSuffix(path) {
-                steady = page.hasFonts && page.total == total ? steady + 1 : 0
+            guard restoring == target, engineDelegate != nil else { return false }
+            let page = await pageState()
+            if page != nil { shown += 1 }
+            // 网页早已显示，却一直对不上（比如字体装不上）：不再等，免得一直不能翻页。
+            if shown > 100 { return true }
+            if let page, page.path.hasSuffix(path) {
+                steady = (page.hasFonts || shown > 40) && page.total == total ? steady + 1 : 0
                 total = page.total
                 if steady >= 2 {
                     let wanted = min(page.total, Int(within * Double(page.total) + 0.003) + 1)
-                    if page.page == wanted || jumps >= 5 { return }
+                    if page.page == wanted || jumps >= 5 { return true }
                     if await navigator?.go(to: target, options: .none) == true { jumps += 1 }
                     steady = 0
                 }
             }
-            try? await Task.sleep(nanoseconds: 100_000_000)
+            try? await Task.sleep(nanoseconds: 60_000_000)
         }
+        return restoring == target
     }
 
     /// 跳到指定位置，并立即上报。翻页动画进行中 Readium 会拒绝跳转，稍等再试。
@@ -319,8 +325,16 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
         stage.hurry()
         await turnTask?.value
         clearSelection()
+        // 笔记和搜索按文字定位，由 Readium 自己找；只有按进度跳的才要核对页码。
+        let checks = (target.locations.progression ?? 0) > 0 && target.text.highlight == nil && target.locations.fragments.isEmpty
         for _ in 0 ..< 20 {
+            restoring = checks ? target : nil
             if await navigator.go(to: target, options: .none) {
+                if checks {
+                    let task = Task { await settle(on: target) }
+                    openingTask = Task { _ = await task.value }
+                    guard await task.value else { return }
+                }
                 var locator = target
                 if locator.locations.totalProgression == nil {
                     locator.locations.totalProgression = totalProgression(
@@ -329,6 +343,7 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
                 }
                 return await report(locator)
             }
+            restoring = nil
             try? await Task.sleep(nanoseconds: 100_000_000)
         }
     }

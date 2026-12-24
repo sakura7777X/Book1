@@ -256,10 +256,29 @@ final class EPUBEngineTests: XCTestCase {
         XCTAssertEqual(recorder.title, "第五章 靠岸", "跳章后马上翻页，不应跳过这一章")
         let progression = recorder.progression
         XCTAssertGreaterThan(progression, 0.4)
+        let text = await engine.currentExcerpt()
+        XCTAssertFalse(text.isEmpty)
 
-        let (_, second) = try await open(book, at: locator)
+        // 不只看报来的数字，还要看屏幕上真的是同一页的字。
+        let (reopened, second) = try await open(book, at: locator)
         try await wait("恢复进度") { abs(second.progression - progression) < 0.01 }
         XCTAssertEqual(second.title, "第五章 靠岸")
+        for _ in 0 ..< 3 {
+            let now = await reopened.currentExcerpt()
+            XCTAssertEqual(now, text, "重开后停在了别的页")
+            XCTAssertEqual(second.progression, progression, accuracy: 0.01)
+            try await Task.sleep(nanoseconds: 400_000_000)
+        }
+
+        // 拖进度条跳到另一章的中间，也要停在那一页。
+        await reopened.navigate(toProgression: 0.45)
+        try await wait("跳到 45%") { abs(second.progression - 0.45) < 0.03 }
+        let landed = await reopened.currentExcerpt()
+        await reopened.navigate(toLocatorJSON: locator)
+        await reopened.navigate(toProgression: 0.45)
+        try await wait("再跳到 45%") { abs(second.progression - 0.45) < 0.03 }
+        let again = await reopened.currentExcerpt()
+        XCTAssertEqual(again, landed)
     }
 
     /// 走真实路径：从书架点开，经过封面放大的转场，正文要能显示出来。

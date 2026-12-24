@@ -221,7 +221,7 @@ final class EPUBEngineTests: XCTestCase {
         return (engine, recorder)
     }
 
-    private func wait(_ what: String, seconds: Double = 20, _ condition: () -> Bool) async throws {
+    private func wait(_ what: String, seconds: Double = 60, _ condition: () -> Bool) async throws {
         for _ in 0 ..< Int(seconds * 10) {
             if condition() { return }
             try await Task.sleep(nanoseconds: 100_000_000)

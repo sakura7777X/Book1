@@ -32,6 +32,18 @@ COMMON=(-project LuminaReader.xcodeproj -scheme LuminaReader
   -skipPackagePluginValidation -skipMacroValidation
   CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO SWIFT_OPTIMIZATION_LEVEL=-O)
 
+# 云端机器很慢，先把模拟器完整开机，并让 App 冷启动一次，免得第一项测试因启动超时而失败。
+warm_up() {
+  local udid app
+  udid="$(cat "$UDID_FILE")"
+  app="$DERIVED/Build/Products/Debug-iphonesimulator/LuminaReader.app"
+  xcrun simctl bootstatus "$udid" -b > "$LOGS/boot.log" 2>&1
+  xcrun simctl install "$udid" "$app" && xcrun simctl launch "$udid" com.local.luminareader
+  sleep 15
+  xcrun simctl terminate "$udid" com.local.luminareader
+  return 0
+}
+
 run() { # 名称 参数...
   local name="$1"; shift
   local log="$LOGS/$name.log"
@@ -62,17 +74,20 @@ case "$1" in
     run build "${COMMON[@]}" -destination "$DESTINATION" build-for-testing
     ;;
   unit)
+    warm_up
     run unit "${COMMON[@]}" -destination "$DESTINATION" \
       -only-testing:LuminaReaderTests -resultBundlePath build/results/unit.xcresult test-without-building
     ;;
   ui)
     # Intel 云端机器上，网页进程会把界面测试拖到超时，EPUB 流程改由 epub-ui 在苹果芯片上跑。
     SKIP=()
+    warm_up
     if [ "$(uname -m)" = x86_64 ]; then SKIP=(-skip-testing:LuminaReaderUITests/ReaderFlowTests/testEPUBFlow); fi
     run ui "${COMMON[@]}" -destination "$DESTINATION" -only-testing:LuminaReaderUITests ${SKIP[@]+"${SKIP[@]}"} \
       -resultBundlePath build/results/ui.xcresult test-without-building
     ;;
   epub-ui)
+    warm_up
     run ui "${COMMON[@]}" -destination "$DESTINATION" -only-testing:LuminaReaderUITests/ReaderFlowTests/testEPUBFlow \
       -resultBundlePath build/results/ui.xcresult test-without-building
     ;;

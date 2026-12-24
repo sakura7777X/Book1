@@ -137,6 +137,9 @@ final class ReaderFlowTests: XCTestCase {
         element("bubble.批注").tap()
         let note = element("note.text")
         XCTAssertTrue(note.waitForExistence(timeout: 5))
+        // 面板滑上来后键盘应自动弹出，不用再点一下。
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 20), "写批注时键盘没有自动弹出")
+        sleep(1)
         note.typeText("nice")
         shot("15-写批注")
         element("note.save").tap()

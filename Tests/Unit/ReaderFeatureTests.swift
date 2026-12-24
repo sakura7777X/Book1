@@ -174,10 +174,12 @@ final class EPUBEngineTests: XCTestCase {
     private final class Recorder: ReaderEngineDelegate {
         var locator: String?
         var progression = -1.0
+        var history: [Double] = []
         var title: String?
         func engineDidToggleHUD(_ engine: any ReaderEngine) {}
         func engine(_ engine: any ReaderEngine, didUpdateProgress progression: Double, chapterTitle: String?, locatorJSON: String) {
             self.progression = progression
+            history.append(progression)
             locator = locatorJSON
             title = chapterTitle
         }
@@ -249,6 +251,7 @@ final class EPUBEngineTests: XCTestCase {
         await engine.navigate(toLocatorJSON: toc[6].locatorJSON)
         try await wait("跳到第五章") { recorder.title == "第五章 靠岸" }
         let before = try XCTUnwrap(recorder.locator)
+        let chapterStart = recorder.progression
         engine.goNextPage()
         XCTAssertEqual(engine.chapterTitle(atProgression: 0.13), "第一章 雾中的码头", "同一处的“上卷”和“第一章”应显示章名")
         try await wait("翻到下一页") { recorder.locator != before }
@@ -256,10 +259,36 @@ final class EPUBEngineTests: XCTestCase {
         XCTAssertEqual(recorder.title, "第五章 靠岸", "跳章后马上翻页，不应跳过这一章")
         let progression = recorder.progression
         XCTAssertGreaterThan(progression, 0.4)
+        XCTAssertGreaterThan(progression, chapterStart + 0.005, "页翻过去了，记下的却还是上一页")
+        let text = await engine.currentExcerpt()
+        XCTAssertFalse(text.isEmpty)
 
-        let (_, second) = try await open(book, at: locator)
+        // 不只看报来的数字，还要看屏幕上真的是同一页的字。
+        let (reopened, second) = try await open(book, at: locator)
         try await wait("恢复进度") { abs(second.progression - progression) < 0.01 }
         XCTAssertEqual(second.title, "第五章 靠岸")
+        // 云端机器冷启动时，网页可能过几秒还会重排一次，多看一会儿；期间不能报出别的位置，否则进度就存错了。
+        try await Task.sleep(nanoseconds: 5_000_000_000)
+        var now = await reopened.currentExcerpt()
+        for _ in 0 ..< 50 where now != text {
+            try await Task.sleep(nanoseconds: 100_000_000)
+            now = await reopened.currentExcerpt()
+        }
+        XCTAssertEqual(now, text, "重开后停在了别的页")
+        XCTAssertTrue(second.history.allSatisfy { abs($0 - progression) < 0.01 }, "重开后报过别的位置：\(second.history)")
+
+        // 拖进度条跳到另一章的中间，也要停在那一页。
+        await reopened.navigate(toProgression: 0.45)
+        try await wait("跳到 45%") { abs(second.progression - 0.45) < 0.03 }
+        try await Task.sleep(nanoseconds: 3_000_000_000)
+        let landed = await reopened.currentExcerpt()
+        await reopened.navigate(toLocatorJSON: locator)
+        await reopened.navigate(toProgression: 0.45)
+        try await wait("再跳到 45%") { abs(second.progression - 0.45) < 0.03 }
+        try await Task.sleep(nanoseconds: 3_000_000_000)
+        let again = await reopened.currentExcerpt()
+        XCTAssertEqual(again, landed)
+        XCTAssertFalse(landed.contains("第二章"), "停在了这一章的开头")
     }
 
     /// 走真实路径：从书架点开，经过封面放大的转场，正文要能显示出来。

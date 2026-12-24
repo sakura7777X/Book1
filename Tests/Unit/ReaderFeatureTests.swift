@@ -251,6 +251,7 @@ final class EPUBEngineTests: XCTestCase {
         await engine.navigate(toLocatorJSON: toc[6].locatorJSON)
         try await wait("跳到第五章") { recorder.title == "第五章 靠岸" }
         let before = try XCTUnwrap(recorder.locator)
+        let chapterStart = recorder.progression
         engine.goNextPage()
         XCTAssertEqual(engine.chapterTitle(atProgression: 0.13), "第一章 雾中的码头", "同一处的“上卷”和“第一章”应显示章名")
         try await wait("翻到下一页") { recorder.locator != before }
@@ -258,6 +259,7 @@ final class EPUBEngineTests: XCTestCase {
         XCTAssertEqual(recorder.title, "第五章 靠岸", "跳章后马上翻页，不应跳过这一章")
         let progression = recorder.progression
         XCTAssertGreaterThan(progression, 0.4)
+        XCTAssertGreaterThan(progression, chapterStart + 0.005, "页翻过去了，记下的却还是上一页")
         let text = await engine.currentExcerpt()
         XCTAssertFalse(text.isEmpty)
 

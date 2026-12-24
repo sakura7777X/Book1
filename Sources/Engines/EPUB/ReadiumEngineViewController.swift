@@ -390,7 +390,7 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
         await report(locator)
     }
 
-    private struct PageState {
+    private struct PageState: Equatable {
         var page: Int
         var total: Int
         var path: String
@@ -579,8 +579,16 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
     private func movePage(_ direction: PageTurnDirection) async -> Bool {
         guard let navigator else { return false }
         await waitForPagination()
+        let old = await pageState()
         let moved = direction == .forward ? await navigator.goForward(options: .none) : await navigator.goBackward(options: .none)
         guard moved else { return false }
+        // 机器忙的时候，说翻好了，网页其实还没动。等它真的换了页再记位置、拍照片，最多等一秒。
+        if let old {
+            for _ in 0 ..< 40 {
+                if let now = await pageState(), now != old { break }
+                try? await Task.sleep(nanoseconds: 25_000_000)
+            }
+        }
         await updateCaptions(at: await visibleLocator())
         await waitForPaint()
         return true

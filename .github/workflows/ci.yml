@@ -14,18 +14,16 @@ permissions:
 
 env:
   PACKAGES: ${{ github.workspace }}/build/packages
-  # 提交说明里带 [epub] 时只跑 EPUB 相关的测试。
-  ONLY: ${{ contains(github.event.head_commit.message, '[epub]') && 'epub' || '' }}
 
 jobs:
   test:
     strategy:
       fail-fast: false
       matrix:
-        # 苹果芯片的免费机器常要排队，所以只有界面测试用它（Intel 机器带不动网页类的界面测试）。
+        # 用 Intel 机器：苹果芯片的免费机器常常排不到。
         include:
           - { suite: unit, os: macos-26-intel }
-          - { suite: ui, os: macos-26 }
+          - { suite: ui, os: macos-26-intel }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -62,6 +60,27 @@ jobs:
             build/logs
             build/screenshots
           if-no-files-found: ignore
+
+  # Intel 机器带不动网页类的界面测试，EPUB 那一项放到苹果芯片上跑。排队没准，所以平时不跑，
+  # 手动运行或提交说明里带 [epub] 时才跑；平时由单元测试里的 EPUBEngineTests 覆盖。
+  epub-ui:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[epub]')
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v7
+      - name: 生成工程
+        run: scripts/generate.sh
+      - uses: actions/cache@v6
+        with:
+          path: build/packages
+          key: spm-${{ hashFiles('project.yml') }}
+      - name: 编译
+        run: scripts/ci.sh build
+      - name: 测试
+        run: scripts/ci.sh epub-ui
+      - name: 导出截图
+        if: always()
+        run: scripts/ci.sh export
 
   # iOS 16 模拟器：苹果只提供到 16.4，所以这里临时把最低版本降到 16.4 来验证旧系统上的表现。
   ios16:

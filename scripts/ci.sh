@@ -1,5 +1,5 @@
 #!/bin/bash
-# 云端编译用脚本：build | unit | ui | export
+# 云端编译用脚本：build | unit | ui | epub-ui | export
 set -uo pipefail
 cd "$(dirname "$0")/.."
 PACKAGES="${PACKAGES:-$PWD/build/packages}"
@@ -63,11 +63,18 @@ case "$1" in
     ;;
   unit)
     run unit "${COMMON[@]}" -destination "$DESTINATION" \
-      "-only-testing:LuminaReaderTests${ONLY:+/EPUBEngineTests}" -resultBundlePath build/results/unit.xcresult test-without-building
+      -only-testing:LuminaReaderTests -resultBundlePath build/results/unit.xcresult test-without-building
     ;;
   ui)
-    run ui "${COMMON[@]}" -destination "$DESTINATION" \
-      "-only-testing:LuminaReaderUITests${ONLY:+/ReaderFlowTests/testEPUBFlow}" -resultBundlePath build/results/ui.xcresult test-without-building
+    # Intel 云端机器上，网页进程会把界面测试拖到超时，EPUB 流程改由 epub-ui 在苹果芯片上跑。
+    SKIP=()
+    if [ "$(uname -m)" = x86_64 ]; then SKIP=(-skip-testing:LuminaReaderUITests/ReaderFlowTests/testEPUBFlow); fi
+    run ui "${COMMON[@]}" -destination "$DESTINATION" -only-testing:LuminaReaderUITests ${SKIP[@]+"${SKIP[@]}"} \
+      -resultBundlePath build/results/ui.xcresult test-without-building
+    ;;
+  epub-ui)
+    run ui "${COMMON[@]}" -destination "$DESTINATION" -only-testing:LuminaReaderUITests/ReaderFlowTests/testEPUBFlow \
+      -resultBundlePath build/results/ui.xcresult test-without-building
     ;;
   export)
     /usr/bin/python3 scripts/print_crashes.py
@@ -79,5 +86,5 @@ case "$1" in
       /usr/bin/python3 scripts/print_screenshots.py "$out"
     done
     ;;
-  *) echo "用法：$0 build|unit|ui|export"; exit 2 ;;
+  *) echo "用法：$0 build|unit|ui|epub-ui|export"; exit 2 ;;
 esac

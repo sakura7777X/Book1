@@ -390,7 +390,7 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
         await report(locator)
     }
 
-    private struct PageState: Equatable {
+    private struct PageState {
         var page: Int
         var total: Int
         var path: String
@@ -585,7 +585,7 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
         // 机器忙的时候，说翻好了，网页其实还没动。等它真的换了页再记位置、拍照片，最多等一秒。
         if let old {
             for _ in 0 ..< 40 {
-                if let now = await pageState(), now != old { break }
+                if let now = await pageState(), now.page != old.page || now.path != old.path { break }
                 try? await Task.sleep(nanoseconds: 25_000_000)
             }
         }

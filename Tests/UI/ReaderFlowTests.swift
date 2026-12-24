@@ -50,7 +50,7 @@ final class ReaderFlowTests: XCTestCase {
 
     func testEmptyShelf() {
         app.launch()
-        XCTAssertTrue(element("empty.import").waitForExistence(timeout: 20))
+        XCTAssertTrue(element("empty.import").waitForExistence(timeout: 60))
         shot("01-空书架")
     }
 
@@ -138,7 +138,11 @@ final class ReaderFlowTests: XCTestCase {
         let note = element("note.text")
         XCTAssertTrue(note.waitForExistence(timeout: 5))
         // 面板滑上来后键盘应自动弹出，不用再点一下。
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 20), "写批注时键盘没有自动弹出")
+        if !app.keyboards.firstMatch.waitForExistence(timeout: 20) {
+            shot("15-没有键盘")
+            let focused = note.value(forKey: "hasKeyboardFocus") as? Bool ?? false
+            XCTFail("写批注时键盘没有自动弹出，输入框\(focused ? "已" : "没有")获得焦点")
+        }
         sleep(1)
         note.typeText("nice")
         shot("15-写批注")

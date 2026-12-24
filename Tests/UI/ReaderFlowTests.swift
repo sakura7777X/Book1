@@ -252,6 +252,25 @@ final class ReaderFlowTests: XCTestCase {
         XCTAssertNotEqual(element("txt.page").label, page)
     }
 
+    /// 同上，这次看 EPUB：旧版停在第四章，新版要从那里接着读，仿真翻页也能用。
+    func testKeepsEPUBAfterUpgrade() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["LUMINA_UPGRADE"] == "1", "只在升级检查里跑")
+        app.launchEnvironment["LUMINA_RESET"] = "0"
+        app.launch()
+        let book = element("book.远山来信")
+        XCTAssertTrue(book.waitForExistence(timeout: 60), "升级后书不见了")
+        XCTAssertTrue(book.label.contains("已读"), "升级后进度不见了：\(book.label)")
+        open("远山来信", page: "epub.page")
+        sleep(3)
+        shot("82-升级后-EPUB接着读")
+        XCTAssertTrue(app.webViews.staticTexts["第四章 钟声"].firstMatch.waitForExistence(timeout: 20), "没有回到第四章")
+        let footer = element("epub.footer").label
+        drag((0.92, 0.8), (0.2, 0.7))
+        sleep(2)
+        XCTAssertNotEqual(element("epub.footer").label, footer)
+        shot("83-升级后-EPUB翻页后")
+    }
+
     func testEPUBFlow() throws {
         launch(importing: [try epub])
         open("远山来信", page: "epub.page")

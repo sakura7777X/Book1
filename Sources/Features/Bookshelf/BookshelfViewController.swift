@@ -287,7 +287,7 @@ final class BookshelfViewController: UIViewController {
 
     // MARK: 重命名与删除
 
-    private func rename(_ book: Book) {
+    func rename(_ book: Book) {
         let alert = UIAlertController(title: "重命名", message: nil, preferredStyle: .alert)
         alert.addTextField {
             $0.text = book.title
@@ -303,7 +303,7 @@ final class BookshelfViewController: UIViewController {
         present(alert, animated: true)
     }
 
-    private func commitRename(_ book: Book, title: String) async {
+    func commitRename(_ book: Book, title: String) async {
         let importer = container.importer
         try? await repository.perform { repository in
             try repository.rename(id: book.id, title: title)

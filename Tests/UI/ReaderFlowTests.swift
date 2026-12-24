@@ -42,6 +42,8 @@ final class ReaderFlowTests: XCTestCase {
         XCTAssertTrue(book.waitForExistence(timeout: 30), "书架上没有《\(title)》")
         sleep(1)
         book.tap()
+        // 网页进程第一次启动时很忙，这时去查界面元素会一起卡住，先等一等。
+        if page == "epub.page" { sleep(15) }
         XCTAssertTrue(element(page).waitForExistence(timeout: 20), "阅读页没有出现")
         sleep(2)
     }

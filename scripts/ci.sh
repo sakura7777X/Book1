@@ -63,11 +63,11 @@ case "$1" in
     ;;
   unit)
     run unit "${COMMON[@]}" -destination "$DESTINATION" \
-      -only-testing:LuminaReaderTests -resultBundlePath build/results/unit.xcresult test-without-building
+      "-only-testing:LuminaReaderTests${ONLY:+/EPUBEngineTests}" -resultBundlePath build/results/unit.xcresult test-without-building
     ;;
   ui)
     run ui "${COMMON[@]}" -destination "$DESTINATION" \
-      -only-testing:LuminaReaderUITests -resultBundlePath build/results/ui.xcresult test-without-building
+      "-only-testing:LuminaReaderUITests${ONLY:+/ReaderFlowTests/testEPUBFlow}" -resultBundlePath build/results/ui.xcresult test-without-building
     ;;
   export)
     /usr/bin/python3 scripts/print_crashes.py

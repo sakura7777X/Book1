@@ -1,6 +1,7 @@
 import Metal
 import ReadiumShared
 @testable import LuminaReader
+import WebKit
 import XCTest
 
 final class ReadingClockTests: XCTestCase {
@@ -258,6 +259,51 @@ final class EPUBEngineTests: XCTestCase {
         let (_, second) = try await open(book, at: locator)
         try await wait("恢复进度") { abs(second.progression - progression) < 0.01 }
         XCTAssertEqual(second.title, "第五章 靠岸")
+    }
+
+    /// 走真实路径：从书架点开，经过封面放大的转场，正文要能显示出来。
+    func testOpensFromShelfThroughTransition() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "lumina.tests.\(UUID().uuidString)"))
+        let container = AppContainer(
+            database: try AppDatabase.open(at: directory.appendingPathComponent("shelf.sqlite")),
+            themeStore: ThemeStore(defaults: defaults),
+            fontRegistry: FontRegistry(directory: directory.appendingPathComponent("Fonts"), bundledDirectory: nil)
+        )
+        let file = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "远山来信", withExtension: "epub"))
+        let book = try await container.importer.importBook(at: file)
+        let shelf = BookshelfViewController(container: container)
+        let presenter = ReaderPresenter(container: container)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UINavigationController(rootViewController: shelf)
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        await shelf.reloadNow()
+        try await wait("书架上的封面") { shelf.coverView(for: book.id) != nil }
+
+        presenter.open(book, from: shelf)
+        func views(_ root: UIView) -> [UIView] { [root] + root.subviews.flatMap(views) }
+        func footer() -> String? {
+            let all = window.subviews.flatMap(views)
+            return all.first { $0.accessibilityIdentifier == "epub.footer" }.flatMap { ($0 as? UILabel)?.text }
+        }
+        let start = Date()
+        try await wait("页脚出现页码", seconds: 60) { !(footer() ?? "").isEmpty }
+        print("LUMINA_METRIC epub open from shelf \(Int(Date().timeIntervalSince(start) * 1000))ms footer=\(footer() ?? "-")")
+        for web in window.subviews.flatMap(views).compactMap({ $0 as? WKWebView }) {
+            let state = try? await web.evaluateJavaScript(
+                "[document.readyState, document.visibilityState, innerWidth, document.scrollingElement.scrollWidth, location.pathname].join(' ')"
+            )
+            print("LUMINA_METRIC web \(state ?? "-") size=\(web.scrollView.contentSize) alpha=\(web.scrollView.alpha)")
+        }
+        let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        let attachment = XCTAttachment(image: image)
+        attachment.name = "90-EPUB-从书架打开"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        try container.importer.delete(book)
     }
 
     func testStylesheetIsInjected() async throws {

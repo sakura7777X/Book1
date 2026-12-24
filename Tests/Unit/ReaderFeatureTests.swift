@@ -260,7 +260,10 @@ final class EPUBEngineTests: XCTestCase {
         let progression = recorder.progression
         XCTAssertGreaterThan(progression, 0.4)
         XCTAssertGreaterThan(progression, chapterStart + 0.005, "页翻过去了，记下的却还是上一页")
+        try await Task.sleep(nanoseconds: 3_000_000_000)
+        XCTAssertEqual(recorder.progression, progression, accuracy: 0.005, "翻完页又弹回去了")
         let text = await engine.currentExcerpt()
+        XCTAssertFalse(text.contains("第五章"), "翻完页又弹回了章首")
         XCTAssertFalse(text.isEmpty)
 
         // 不只看报来的数字，还要看屏幕上真的是同一页的字。

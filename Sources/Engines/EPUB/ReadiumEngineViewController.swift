@@ -509,6 +509,8 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
         var release: (commit: Bool, velocity: CGFloat)?
         /// 翻页期间 Readium 报来的位置，翻成了才算数。
         var latest: Locator?
+        /// 刚翻好时网页停在哪里。
+        var landed: Locator?
         var finished: CheckedContinuation<Void, Never>?
 
         init(direction: PageTurnDirection, style: PageTurnStyle, start: CGPoint?) {
@@ -589,7 +591,9 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
                 try? await Task.sleep(nanoseconds: 25_000_000)
             }
         }
-        await updateCaptions(at: await visibleLocator())
+        let place = await visibleLocator()
+        turn?.landed = place
+        await updateCaptions(at: place)
         await waitForPaint()
         return true
     }
@@ -612,9 +616,19 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
             // 退回原处：照片还盖着，下面悄悄翻回去。
             _ = await movePage(turn.direction == .forward ? .backward : .forward)
         }
+        // 动画走着的时候网页又被 Readium 弹回去了：趁照片还盖着，先摆正。
+        if commit, let landed = turn.landed, let now = await visibleLocator(),
+           now.href.string != landed.href.string || now.locations.progression != landed.locations.progression {
+            restoring = landed
+            await settle(on: landed)
+        }
+        let locator = commit ? await visibleLocator() ?? turn.latest ?? navigator?.currentLocation : nil
+        // 刚跳章就翻页时，Readium 可能还没装载完，稍后会把网页弹回章首，也要能摆正。
+        anchor = (locator?.locations.progression ?? 0) > 0 ? locator : nil
+        anchorRepairs = 0
         stage.clear()
         self.turn = nil
-        if commit, let locator = await visibleLocator() ?? turn.latest ?? navigator?.currentLocation {
+        if let locator {
             await report(locator)
         } else {
             await updateCaptions()
@@ -829,10 +843,15 @@ extension ReadiumEngineViewController: EPUBNavigatorDelegate {
 
 extension ReadiumEngineViewController: UIGestureRecognizerDelegate {
     func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
-        if gesture === pan { anchor = nil }
         guard gesture === pan, stagedStyle != nil, !hasSelection, navigator != nil else { return false }
         let velocity = pan.velocity(in: view)
         return abs(velocity.x) > abs(velocity.y)
+    }
+
+    /// 手指一碰屏幕，之后的位置变化就是用户自己的意思（比如点了书里的链接），不再替他摆正。
+    func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        if gesture === pan { anchor = nil }
+        return true
     }
 
     /// 自己接管左右拖动时，让网页自带的滚动让路。

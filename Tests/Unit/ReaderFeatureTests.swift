@@ -1,7 +1,6 @@
 import Metal
 import ReadiumShared
 @testable import LuminaReader
-import WebKit
 import XCTest
 
 final class ReadingClockTests: XCTestCase {
@@ -198,7 +197,8 @@ final class EPUBEngineTests: XCTestCase {
         directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         repository = BookRepository(database: try AppDatabase.open(at: directory.appendingPathComponent("db.sqlite")))
         importer = BookImporter(repository: repository)
-        window = UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
+        // 必须挂在真实场景上，网页才会按正常节奏排版。
+        window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene))
         window.makeKeyAndVisible()
     }
 
@@ -290,19 +290,49 @@ final class EPUBEngineTests: XCTestCase {
         let start = Date()
         try await wait("页脚出现页码", seconds: 60) { !(footer() ?? "").isEmpty }
         print("LUMINA_METRIC epub open from shelf \(Int(Date().timeIntervalSince(start) * 1000))ms footer=\(footer() ?? "-")")
-        for web in window.subviews.flatMap(views).compactMap({ $0 as? WKWebView }) {
-            let state = try? await web.evaluateJavaScript(
-                "[document.readyState, document.visibilityState, innerWidth, document.scrollingElement.scrollWidth, location.pathname].join(' ')"
-            )
-            print("LUMINA_METRIC web \(state ?? "-") size=\(web.scrollView.contentSize) alpha=\(web.scrollView.alpha)")
+        try await wait("转场结束") { shelf.presentedViewController?.view.superview?.superview == window }
+
+        func shot(_ name: String) async throws {
+            try await Task.sleep(nanoseconds: 900_000_000)
+            let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+                window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+            }
+            let attachment = XCTAttachment(image: image)
+            attachment.name = name
+            attachment.lifetime = .keepAlways
+            add(attachment)
         }
-        let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
-            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        let reader = try XCTUnwrap(shelf.presentedViewController as? ReaderContainerViewController)
+        let engine = try XCTUnwrap(reader.children.first as? ReadiumEngineViewController)
+        try await shot("50-EPUB-封面")
+        engine.goNextPage()
+        try await wait("进入第一章") { !(footer() ?? "").hasSuffix("0.0%") }
+        try await shot("51-EPUB-章节开头")
+
+        // 把第一章一页页翻完，页码逐页加一，不跳页也不漏页。
+        var seen = [try XCTUnwrap(footer())]
+        for _ in 0 ..< 3 {
+            let before = footer()
+            engine.goNextPage()
+            try await wait("翻页") { footer() != before }
+            seen.append(footer() ?? "")
         }
-        let attachment = XCTAttachment(image: image)
-        attachment.name = "90-EPUB-从书架打开"
-        attachment.lifetime = .keepAlways
-        add(attachment)
+        print("LUMINA_METRIC epub pages \(seen)")
+        let numbers = seen.compactMap { Int($0.split(separator: " ").first ?? "") }
+        XCTAssertEqual(numbers, Array(numbers[0] ..< numbers[0] + 4), "\(seen)")
+        try await shot("52-EPUB-正文")
+
+        reader.engineDidToggleHUD(engine)
+        try await shot("53-EPUB-玻璃菜单")
+        for theme in [ReaderTheme.parchment, .pineSoot, .inkNight] {
+            container.themeStore.theme = theme
+            try await shot("54-EPUB-\(theme.rawValue)")
+        }
+        reader.engineDidToggleHUD(engine)
+        container.themeStore.theme = .softPaper
+        container.themeStore.typography.fontSize = 26
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        try await shot("55-EPUB-大字号")
         try container.importer.delete(book)
     }
 

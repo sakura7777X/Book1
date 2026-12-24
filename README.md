@@ -35,6 +35,9 @@ xcodegen generate
 scripts/build_ipa.sh         # 结果在 build/ipa/LuminaReader-unsigned.ipa
 ```
 
+Xcode 26 起，编译玻璃着色器的工具要单独装一次：`xcodebuild -downloadComponent MetalToolchain`。
+也可以直接运行 `scripts/generate.sh`，它会把 XcodeGen 和这个工具都准备好。
+
 跑测试：
 
 ```bash
@@ -67,6 +70,8 @@ Tests/            单元测试、界面测试、示例书（scripts/make_fixture
 | 编码按固定优先级检测 | 在优先级之上再比较常用字占比 | 只按优先级，Big5 和日文常会被误判成 GB18030 |
 | 引擎协议 | 增加了书签摘要、清除选区、点按划线、到头提示等几个方法 | 菜单和气泡需要这些信息，仍只依赖协议 |
 | 宋体、楷体“零体积即用” | 个别机型没有预装时，会在你点选时向苹果下载一次 | 这是系统自带的字体下载机制，也是 App 唯一可能联网的地方 |
+
+EPUB 只有左右滑动一种翻页（Readium 的翻页器自带），“覆盖”翻页目前仅用于 TXT。搜索只搜书架上的书名和作者，没有做书内全文搜索。
 
 规格书技术表里提到 PDF / CBZ，但各阶段都没有相应要求，数据库格式也只有 `epub` 和 `txt`，因此没有做。
 

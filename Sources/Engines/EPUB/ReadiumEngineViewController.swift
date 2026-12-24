@@ -359,6 +359,8 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
 
 extension ReadiumEngineViewController: EPUBNavigatorDelegate {
     func navigator(_ navigator: EPUBNavigatorViewController, setupUserScripts userContentController: WKUserContentController) {
+        // Readium 初始化时会把底色改回纯色，这里补上纸纹，免得上下边条与网页区域有色差。
+        applyColors()
         if let userScript { userContentController.addUserScript(userScript) }
         if let offlineRules { userContentController.add(offlineRules) }
         userContentController.add(SelectionClearedHandler { [weak self] in self?.selectionWasDismissed() }, name: "luminaSelectionCleared")

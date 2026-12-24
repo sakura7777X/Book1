@@ -1,5 +1,5 @@
 #!/bin/bash
-# 云端编译用脚本：build | unit | ui | epub-ui | export
+# 云端编译用脚本：build | unit | ui | epub-ui | repeat | export
 set -uo pipefail
 cd "$(dirname "$0")/.."
 PACKAGES="${PACKAGES:-$PWD/build/packages}"
@@ -91,6 +91,12 @@ case "$1" in
     run ui "${COMMON[@]}" -destination "$DESTINATION" -only-testing:LuminaReaderUITests/ReaderFlowTests/testEPUBFlow \
       -resultBundlePath build/results/ui.xcresult test-without-building
     ;;
+  # 把某一项界面测试连做多遍，用来查时好时坏的问题：repeat 测试名 遍数
+  repeat)
+    warm_up
+    run ui "${COMMON[@]}" -destination "$DESTINATION" -only-testing:"LuminaReaderUITests/ReaderFlowTests/$2" \
+      -test-iterations "$3" -resultBundlePath build/results/ui.xcresult test-without-building
+    ;;
   export)
     /usr/bin/python3 scripts/print_crashes.py
     for bundle in build/results/*.xcresult; do
@@ -101,5 +107,5 @@ case "$1" in
       /usr/bin/python3 scripts/print_screenshots.py "$out"
     done
     ;;
-  *) echo "用法：$0 build|unit|ui|epub-ui|export"; exit 2 ;;
+  *) echo "用法：$0 build|unit|ui|epub-ui|repeat|export"; exit 2 ;;
 esac

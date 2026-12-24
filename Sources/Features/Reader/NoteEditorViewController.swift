@@ -79,8 +79,15 @@ final class NoteEditorViewController: UIViewController {
         ])
     }
 
+    /// 面板往上滑的同时就把键盘叫出来，两个动画并成一个。
+    override func viewIsAppearing(_ animated: Bool) {
+        super.viewIsAppearing(animated)
+        textView.becomeFirstResponder()
+    }
+
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        textView.becomeFirstResponder()
+        // 滑动途中没拿到输入焦点就补一次。
+        if !textView.isFirstResponder { textView.becomeFirstResponder() }
     }
 }

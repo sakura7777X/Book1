@@ -42,6 +42,12 @@ run() { # 名称 参数...
     echo "::group::$name 出错的行"
     grep -E "(error:|fatal error|XCTAssert.* failed|\*\* .*FAILED|Assertion|crashed|Restarting after)" "$log" | sort -u | head -120
     echo "::endgroup::"
+    if grep -q "^Restarting after" "$log"; then
+      echo "::group::闪退前的输出"
+      grep -B 45 -m 1 "^Restarting after" "$log" | cut -c1-600
+      echo "::endgroup::"
+      xcrun xcresulttool get test-results summary --path "build/results/$name.xcresult" | head -c 6000
+    fi
     echo "---- 日志末尾"; tail -40 "$log"
   else
     grep -E "(Executed [0-9]+ tests|\*\* .*SUCCEEDED|LUMINA_METRIC)" "$log" | tail -60

@@ -3,7 +3,8 @@
 import glob, json, os
 
 root = os.path.expanduser("~/Library/Logs/DiagnosticReports")
-for path in sorted(glob.glob(root + "/LuminaReader*.ips"))[-4:]:
+print("系统里的崩溃报告：", sorted(os.path.basename(p) for p in glob.glob(root + "/**/*.ips", recursive=True)))
+for path in sorted(glob.glob(root + "/**/LuminaReader*.ips", recursive=True))[-4:]:
     with open(path, encoding="utf-8", errors="replace") as file:
         header, _, body = file.read().partition("\n")
     try:

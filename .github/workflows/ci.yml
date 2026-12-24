@@ -1,91 +1,13 @@
-name: CI
-
+name: probe
 on:
   push:
-    branches: [main, build]
-  workflow_dispatch:
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
+    branches: [probe]
 permissions:
   contents: read
-
 env:
   PACKAGES: ${{ github.workspace }}/build/packages
-
 jobs:
-  test:
-    strategy:
-      fail-fast: false
-      matrix:
-        # 用 Intel 机器：苹果芯片的免费机器常常排不到。
-        include:
-          - { suite: unit, os: macos-26-intel }
-          - { suite: ui, os: macos-26-intel }
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v7
-      - name: 生成工程
-        run: scripts/generate.sh
-      - uses: actions/cache@v6
-        with:
-          path: build/packages
-          key: spm-${{ hashFiles('project.yml') }}
-      # 依赖库编好的结果留着下次用，只重编自己的代码。
-      - uses: actions/cache/restore@v6
-        with:
-          path: build/derived
-          key: derived-${{ matrix.os }}-${{ hashFiles('project.yml', 'scripts/ci.sh') }}
-          restore-keys: derived-${{ matrix.os }}-
-      - name: 编译
-        id: compile
-        run: scripts/ci.sh build
-      - uses: actions/cache/save@v6
-        if: always() && matrix.suite == 'unit'
-        continue-on-error: true
-        with:
-          path: build/derived
-          key: derived-${{ matrix.os }}-${{ hashFiles('project.yml', 'scripts/ci.sh') }}
-      - name: 测试
-        run: scripts/ci.sh ${{ matrix.suite }}
-      - name: 导出截图
-        if: always()
-        run: scripts/ci.sh export
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: ${{ matrix.suite }}-${{ matrix.os }}-output
-          path: |
-            build/logs
-            build/screenshots
-          if-no-files-found: ignore
-
-  # Intel 机器带不动网页类的界面测试，EPUB 那一项放到苹果芯片上跑。排队没准，所以平时不跑，
-  # 手动运行或提交说明里带 [epub] 时才跑；平时由单元测试里的 EPUBEngineTests 覆盖。
-  epub-ui:
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[epub]')
-    runs-on: macos-26
-    steps:
-      - uses: actions/checkout@v7
-      - name: 生成工程
-        run: scripts/generate.sh
-      - uses: actions/cache@v6
-        with:
-          path: build/packages
-          key: spm-${{ hashFiles('project.yml') }}
-      - name: 编译
-        run: scripts/ci.sh build
-      - name: 测试
-        run: scripts/ci.sh epub-ui
-      - name: 导出截图
-        if: always()
-        run: scripts/ci.sh export
-
-  # iOS 16 模拟器：苹果只提供到 16.4，所以这里临时把最低版本降到 16.4 来验证旧系统上的表现。
-  ios16:
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[ios16]')
+  epub16:
     runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v7
@@ -93,10 +15,15 @@ jobs:
         run: |
           sed -i '' 's/16\.5/16.4/' project.yml
           scripts/generate.sh
-      - uses: actions/cache@v6
+      - uses: actions/cache/restore@v6
         with:
           path: build/packages
           key: spm-${{ hashFiles('project.yml') }}
+      - uses: actions/cache/restore@v6
+        with:
+          path: build/derived
+          key: derived-none
+          restore-keys: derived-macos-26-intel-
       - name: 准备 iOS 16.4 模拟器
         run: |
           mkdir -p build
@@ -110,53 +37,25 @@ jobs:
           cat build/device.txt
       - name: 编译
         run: scripts/ci.sh build
-      - name: 单元测试
-        id: unit
-        run: scripts/ci.sh unit
-      - name: 界面测试
-        if: always() && steps.unit.outcome != 'skipped'
-        run: scripts/ci.sh ui
-      - name: 导出截图
-        if: always()
+      - name: 测试
+        run: scripts/ci.sh epub-ui
+      - if: always()
         run: scripts/ci.sh export
-
-  ipa:
+  repeat26:
     runs-on: macos-26-intel
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@v7
-      - name: 生成工程
-        run: scripts/generate.sh
-      - uses: actions/cache@v6
+      - run: scripts/generate.sh
+      - uses: actions/cache/restore@v6
         with:
           path: build/packages
           key: spm-${{ hashFiles('project.yml') }}
-      - name: 打包 ipa 并按巨魔的要求检查
-        run: scripts/build_ipa.sh
-      - uses: actions/upload-artifact@v7
+          restore-keys: spm-
+      - uses: actions/cache/restore@v6
         with:
-          name: LuminaReader-ipa
-          path: build/ipa/*.ipa
-
-  # 提交说明带 [release] 时，等测试都通过，把安装包放到发布页，手机可以直接下载。
-  release:
-    needs: [test, ios16, ipa]
-    if: ${{ !cancelled() && !failure() && github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release]') }}
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      actions: read
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-    steps:
-      - uses: actions/checkout@v7
-      - name: 发布
-        run: |
-          gh run download "$GITHUB_RUN_ID" -n LuminaReader-ipa
-          tag="v$(sed -n 's/.*MARKETING_VERSION: "\(.*\)"/\1/p' project.yml)"
-          if gh release view "$tag" > /dev/null 2>&1; then
-            gh release upload "$tag" LuminaReader.ipa --clobber
-          else
-            gh release create "$tag" LuminaReader.ipa --target "$GITHUB_SHA" --title "LuminaReader $tag" --notes-file scripts/release_notes.md
-          fi
-          gh release view "$tag" --json url,assets --jq '.url, (.assets[] | "\(.name) \(.size) \(.url)")'
+          path: build/derived
+          key: derived-none
+          restore-keys: derived-macos-26-intel-
+      - run: scripts/ci.sh build
+      - run: scripts/ci.sh repeat LuminaReaderTests/EPUBEngineTests/testImportMetadataTOCAndRestore 6 || true

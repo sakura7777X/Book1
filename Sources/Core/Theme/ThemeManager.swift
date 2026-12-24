@@ -14,6 +14,7 @@ final class ThemeStore: ObservableObject {
         case typography = "reader.typography"
         case volumeKeys = "reader.volumeKeys"
         case sortOrder = "shelf.sortOrder"
+        case curlIntroduced = "reader.curlIntroduced"
         case lastDay = "reader.lastDayTheme"
         case lastNight = "reader.lastNightTheme"
     }
@@ -23,9 +24,16 @@ final class ThemeStore: ObservableObject {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         theme = defaults.string(forKey: Key.theme.rawValue).flatMap(ReaderTheme.init) ?? .softPaper
-        typography = defaults.data(forKey: Key.typography.rawValue)
+        var typography = defaults.data(forKey: Key.typography.rawValue)
             .flatMap { try? JSONDecoder().decode(TypographyConfig.self, from: $0) }?
             .clamped() ?? TypographyConfig()
+        // 从 1.0 升级上来时换成新的仿真翻页，只换这一次，之后以用户的选择为准。
+        if !defaults.bool(forKey: Key.curlIntroduced.rawValue) {
+            typography.pageTurnStyle = .curl
+            if let data = try? JSONEncoder().encode(typography) { defaults.set(data, forKey: Key.typography.rawValue) }
+            defaults.set(true, forKey: Key.curlIntroduced.rawValue)
+        }
+        self.typography = typography
         volumeKeysEnabled = defaults.bool(forKey: Key.volumeKeys.rawValue)
         sortOrder = defaults.string(forKey: Key.sortOrder.rawValue).flatMap(BookSortOrder.init) ?? .recentlyRead
     }

@@ -38,6 +38,7 @@ jobs:
         with:
           path: build/derived
           key: derived-${{ matrix.os }}-${{ hashFiles('project.yml', 'scripts/ci.sh') }}
+          restore-keys: derived-${{ matrix.os }}-
       - name: 编译
         id: compile
         run: scripts/ci.sh build

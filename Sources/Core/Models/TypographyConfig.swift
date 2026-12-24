@@ -2,6 +2,8 @@ import CoreGraphics
 import Foundation
 
 enum PageTurnStyle: String, Codable, CaseIterable, Identifiable, Sendable {
+    /// 像真书一样把纸卷起来
+    case curl
     /// 平滑覆盖
     case cover
     /// 左右滑动
@@ -10,6 +12,7 @@ enum PageTurnStyle: String, Codable, CaseIterable, Identifiable, Sendable {
     var id: String { rawValue }
     var displayName: String {
         switch self {
+        case .curl: return "仿真"
         case .cover: return "覆盖"
         case .slide: return "滑动"
         }
@@ -23,7 +26,7 @@ struct TypographyConfig: Codable, Hashable, Sendable {
     var fontSize: CGFloat = 18.5
     var lineHeightMultiple: CGFloat = 1.75
     var horizontalMargin: CGFloat = 24
-    var pageTurnStyle: PageTurnStyle = .cover
+    var pageTurnStyle: PageTurnStyle = .curl
 
     static let fontSizeRange: ClosedRange<CGFloat> = 14 ... 28
     static let lineHeightRange: ClosedRange<CGFloat> = 1.4 ... 2.2

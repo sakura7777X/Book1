@@ -17,13 +17,11 @@ final class AppearanceSheetViewController: GlassPanelViewController {
     private var throttle: Task<Void, Never>?
     private var pending: TypographyConfig?
     private var subscriptions = Set<AnyCancellable>()
-    private let showsPageTurnStyle: Bool
 
     var onManageFonts: (() -> Void)?
 
-    init(sampler: BackdropSampler, themeStore: ThemeStore, fontRegistry: FontRegistry, showsPageTurnStyle: Bool) {
+    init(sampler: BackdropSampler, themeStore: ThemeStore, fontRegistry: FontRegistry) {
         self.fontRegistry = fontRegistry
-        self.showsPageTurnStyle = showsPageTurnStyle
         super.init(edge: .bottom, sampler: sampler, themeStore: themeStore)
     }
 
@@ -113,14 +111,13 @@ final class AppearanceSheetViewController: GlassPanelViewController {
         fontButton.showsMenuAsPrimaryAction = true
         fontButton.accessibilityIdentifier = "appearance.font"
         stack.addArrangedSubview(row("字体", fontButton))
-        if showsPageTurnStyle {
-            turnControl.addAction(UIAction { [weak self] _ in
-                guard let self else { return }
-                themeStore.typography.pageTurnStyle = PageTurnStyle.allCases[turnControl.selectedSegmentIndex]
-            }, for: .valueChanged)
-            turnControl.widthAnchor.constraint(equalToConstant: 150).isActive = true
-            stack.addArrangedSubview(row("翻页", turnControl))
-        }
+        turnControl.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            themeStore.typography.pageTurnStyle = PageTurnStyle.allCases[turnControl.selectedSegmentIndex]
+        }, for: .valueChanged)
+        turnControl.accessibilityIdentifier = "appearance.turn"
+        turnControl.widthAnchor.constraint(equalToConstant: 196).isActive = true
+        stack.addArrangedSubview(row("翻页", turnControl))
         volumeSwitch.addAction(UIAction { [weak self] _ in
             guard let self else { return }
             themeStore.volumeKeysEnabled = volumeSwitch.isOn

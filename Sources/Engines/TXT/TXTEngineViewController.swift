@@ -6,14 +6,14 @@ enum TXTEngineError: LocalizedError {
     var errorDescription: String? { "找不到这本书的文件，可能已被删除。" }
 }
 
-/// TXT 引擎：三张页面视图轮换，覆盖或滑动翻页，长按选字。
+/// TXT 引擎：两张页面视图轮换，仿真、覆盖或滑动翻页，长按选字。
 final class TXTEngineViewController: UIViewController, ReaderEngine {
     private struct Position: Hashable {
         var chapter: Int
         var page: Int
     }
 
-    private enum Direction { case forward, backward }
+    private typealias Direction = PageTurnDirection
 
     weak var engineDelegate: ReaderEngineDelegate?
 
@@ -36,8 +36,14 @@ final class TXTEngineViewController: UIViewController, ReaderEngine {
     private var currentView = CoreTextPageView()
     private var incomingView = CoreTextPageView()
     private let spinner = UIActivityIndicatorView(style: .medium)
+    /// 仿真翻页时盖在最上面的那张纸；设备不支持 Metal 时为空，退回“覆盖”。
+    private let curl = PageCurlView()
+    /// 覆盖翻页时压在下层那一页上的阴影。
+    private let dimView = UIView()
 
     // 翻页动画状态
+    /// 这一次翻页用的方式，翻到一半改设置也不受影响。
+    private var turnStyle: PageTurnStyle = .curl
     private var animator: UIViewPropertyAnimator?
     private var turnDirection: Direction?
     private var turnTarget: Position?
@@ -74,6 +80,15 @@ final class TXTEngineViewController: UIViewController, ReaderEngine {
         }
         incomingView.isHidden = true
         currentView.accessibilityIdentifier = "txt.page"
+        dimView.backgroundColor = .black
+        dimView.isUserInteractionEnabled = false
+        dimView.isHidden = true
+        view.addSubview(dimView)
+        if let curl {
+            curl.frame = view.bounds
+            curl.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            view.addSubview(curl)
+        }
 
         spinner.color = theme.secondary
         spinner.hidesWhenStopped = true
@@ -247,7 +262,7 @@ final class TXTEngineViewController: UIViewController, ReaderEngine {
     private func showCurrentPage(notify: Bool = true) {
         currentView.transform = .identity
         currentView.frame = view.bounds
-        currentView.showsEdgeShadow = false
+        currentView.showsEdge = false
         incomingView.transform = .identity
         incomingView.frame = view.bounds
         incomingView.isHidden = true
@@ -359,6 +374,14 @@ final class TXTEngineViewController: UIViewController, ReaderEngine {
     func goNextPage() { turn(.forward) }
     func goPreviousPage() { turn(.backward) }
 
+    /// 仿真翻页需要 Metal；用户在系统里打开了“减弱动态效果”时也不卷纸。
+    private var effectiveStyle: PageTurnStyle {
+        let canCurl = curl != nil && !UIAccessibility.isReduceMotionEnabled
+        return typography.pageTurnStyle == .curl && !canCurl ? .cover : typography.pageTurnStyle
+    }
+
+    private var isTurnAnimating: Bool { animator != nil || curl?.isSettling == true }
+
     private func turn(_ direction: Direction) {
         clearSelection()
         // 连续快速点按时，立刻完成上一次动画再开始新的，不丢页。
@@ -366,12 +389,16 @@ final class TXTEngineViewController: UIViewController, ReaderEngine {
         guard beginTurn(direction) else { return bounceAtBoundary(direction) }
         if UIAccessibility.isReduceMotionEnabled {
             commitTurn()
+        } else if turnStyle == .curl, let curl {
+            animatorCommits = true
+            curl.play { [weak self] in self?.commitTurn() }
         } else {
             animateTurn(commit: true, velocity: 0)
         }
     }
 
-    private func beginTurn(_ direction: Direction) -> Bool {
+    /// `start` 是手指按下的位置，点按或音量键翻页时为空。
+    private func beginTurn(_ direction: Direction, from start: CGPoint? = nil) -> Bool {
         guard let target = neighbor(direction), let content = content(at: target) else { return false }
         turnDirection = direction
         turnTarget = target
@@ -379,10 +406,23 @@ final class TXTEngineViewController: UIViewController, ReaderEngine {
         incomingView.frame = view.bounds
         incomingView.show(content, theme: theme, marks: marks(forChapter: target.chapter))
         incomingView.isHidden = false
-        if typography.pageTurnStyle == .cover {
-            let top = direction == .forward ? currentView : incomingView
-            view.bringSubviewToFront(top)
-            top.showsEdgeShadow = true
+        turnStyle = effectiveStyle
+        let sheet = direction == .forward ? currentView : incomingView
+        let below = direction == .forward ? incomingView : currentView
+        if turnStyle == .curl, let curl {
+            if curl.begin(direction: direction, from: start, theme: theme, draw: { _ in sheet.draw(sheet.bounds) }) {
+                view.bringSubviewToFront(below)
+                view.bringSubviewToFront(curl)
+            } else {
+                turnStyle = .cover
+            }
+        }
+        if turnStyle == .cover {
+            dimView.frame = view.bounds
+            dimView.isHidden = false
+            view.bringSubviewToFront(dimView)
+            view.bringSubviewToFront(sheet)
+            sheet.showsEdge = true
         }
         setTurnProgress(0)
         return true
@@ -393,13 +433,16 @@ final class TXTEngineViewController: UIViewController, ReaderEngine {
         guard let direction = turnDirection else { return }
         let width = view.bounds.width
         let sign: CGFloat = direction == .forward ? -1 : 1
-        switch typography.pageTurnStyle {
+        switch turnStyle {
+        case .curl:
+            break
         case .slide:
             currentView.transform = CGAffineTransform(translationX: sign * width * progress, y: 0)
             incomingView.transform = CGAffineTransform(translationX: sign * width * (progress - 1), y: 0)
         case .cover:
-            // 多移出一点，把投影也带出屏幕。
-            let travel = width + 20
+            // 多移出一点，把纸边和投影也带出屏幕。
+            let travel = width + SheetEdgeView.width
+            dimView.alpha = (theme.isDark ? 0.5 : 0.3) * (direction == .forward ? 1 - progress : progress)
             if direction == .forward {
                 currentView.transform = CGAffineTransform(translationX: -travel * progress, y: 0)
                 incomingView.transform = .identity
@@ -411,6 +454,14 @@ final class TXTEngineViewController: UIViewController, ReaderEngine {
     }
 
     private func animateTurn(commit: Bool, velocity: CGFloat) {
+        if turnStyle == .curl, let curl {
+            animatorCommits = commit
+            curl.settle(commit: commit, velocity: velocity) { [weak self] in
+                guard let self else { return }
+                commit ? commitTurn() : cancelTurn()
+            }
+            return
+        }
         let timing = UISpringTimingParameters(mass: 1, stiffness: 230, damping: 30, initialVelocity: CGVector(dx: velocity, dy: 0))
         let animator = UIViewPropertyAnimator(duration: 0, timingParameters: timing)
         animator.addAnimations { [weak self] in self?.setTurnProgress(commit ? 1 : 0) }
@@ -444,16 +495,21 @@ final class TXTEngineViewController: UIViewController, ReaderEngine {
         for page in [currentView, incomingView] {
             page.transform = .identity
             page.frame = view.bounds
-            page.showsEdgeShadow = false
+            page.showsEdge = false
         }
         incomingView.isHidden = true
+        dimView.isHidden = true
         view.bringSubviewToFront(currentView)
+        if let curl {
+            curl.end()
+            view.bringSubviewToFront(curl)
+        }
         view.bringSubviewToFront(spinner)
     }
 
     private func finishTurnImmediately() {
         guard turnDirection != nil else { return }
-        let commits = animator != nil && animatorCommits
+        let commits = isTurnAnimating && animatorCommits
         if let running = animator {
             animator = nil
             running.stopAnimation(true)
@@ -485,10 +541,14 @@ final class TXTEngineViewController: UIViewController, ReaderEngine {
         }
         if draggedHandle != nil { return dragHandle(gesture, point: point) }
 
-        let translation = gesture.translation(in: view).x
-        let velocity = gesture.velocity(in: view).x
+        dragPage(gesture.state, start: startPoint(of: gesture), point: point, velocity: gesture.velocity(in: view).x)
+    }
+
+    /// 手指带着纸走。拆成独立的一步，测试也能照着走一遍。
+    func dragPage(_ state: UIGestureRecognizer.State, start: CGPoint, point: CGPoint, velocity: CGFloat) {
+        let translation = point.x - start.x
         let width = max(1, view.bounds.width)
-        switch gesture.state {
+        switch state {
         case .began:
             clearSelection()
             finishTurnImmediately()
@@ -497,18 +557,19 @@ final class TXTEngineViewController: UIViewController, ReaderEngine {
             guard isDragging else { return }
             let direction: Direction = translation < 0 ? .forward : .backward
             if let active = turnDirection, active != direction { cancelTurn() }
-            if turnDirection == nil, translation != 0, !beginTurn(direction) {
+            if turnDirection == nil, translation != 0, !beginTurn(direction, from: start) {
                 // 首页或末页：给一点橡皮筋阻力。
                 currentView.transform = CGAffineTransform(translationX: translation * 0.18, y: 0)
                 return
             }
             setTurnProgress(min(1, abs(translation) / width))
+            if turnStyle == .curl { curl?.drag(to: point) }
         case .ended, .cancelled, .failed:
             guard isDragging else { return }
             isDragging = false
             guard let direction = turnDirection else {
                 if currentView.transform != .identity {
-                    if gesture.state == .ended, abs(translation) > 50 {
+                    if state == .ended, abs(translation) > 50 {
                         engineDelegate?.engine(self, didReachBoundaryAtEnd: translation < 0)
                     }
                     UIView.animate(withDuration: 0.35, delay: 0, usingSpringWithDamping: 0.8, initialSpringVelocity: 0) {
@@ -520,7 +581,7 @@ final class TXTEngineViewController: UIViewController, ReaderEngine {
             let progress = min(1, abs(translation) / width)
             let speed = direction == .forward ? -velocity : velocity
             // 甩得快，或者拖过三分之一，就翻过去；中途往回甩则取消。
-            let commit = gesture.state == .ended && (speed > 260 || (progress > 0.33 && speed > -120))
+            let commit = state == .ended && (speed > 260 || (progress > 0.33 && speed > -120))
             let remaining = commit ? 1 - progress : progress
             let relative = remaining > 0.01 ? (commit ? speed : -speed) / (width * remaining) : 0
             animateTurn(commit: commit, velocity: min(12, max(0, relative)))
@@ -563,7 +624,7 @@ final class TXTEngineViewController: UIViewController, ReaderEngine {
         guard gesture.state == .ended, document != nil else { return }
         let point = gesture.location(in: view)
         if currentView.selection != nil { return clearSelection() }
-        if animator == nil, let hit = currentView.mark(at: point) {
+        if !isTurnAnimating, let hit = currentView.mark(at: point) {
             engineDelegate?.engine(self, didTapHighlight: hit.mark.id, rect: view.convert(hit.rect, to: view.superview))
             return
         }

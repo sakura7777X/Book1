@@ -38,6 +38,12 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
     private var turnTask: Task<Void, Never>?
     private var pendingTurns = 0
 
+    /// 网页、页眉和页脚都放在这里，翻页时整块拍下来。
+    private let contentView = UIView()
+    private let stage = PageTurnStage()
+    private var turn: Turn?
+    private lazy var pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan))
+
     private let headerLabel = UILabel()
     private let footerLabel = UILabel()
     private let spinner = UIActivityIndicatorView(style: .medium)
@@ -66,8 +72,16 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
         footerLabel.accessibilityIdentifier = "epub.footer"
         headerLabel.isUserInteractionEnabled = false
         footerLabel.isUserInteractionEnabled = false
-        view.addSubview(headerLabel)
-        view.addSubview(footerLabel)
+        for item in [contentView, stage] {
+            item.frame = view.bounds
+            item.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            view.addSubview(item)
+        }
+        contentView.addSubview(headerLabel)
+        contentView.addSubview(footerLabel)
+        pan.maximumNumberOfTouches = 1
+        pan.delegate = self
+        view.addGestureRecognizer(pan)
         spinner.hidesWhenStopped = true
         view.addSubview(spinner)
         applyColors()
@@ -89,6 +103,7 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
 
     private func applyColors() {
         view.backgroundColor = ReadiumStyleInjector.paperColor(for: theme)
+        contentView.backgroundColor = ReadiumStyleInjector.paperColor(for: theme)
         navigator?.view.backgroundColor = ReadiumStyleInjector.paperColor(for: theme)
         headerLabel.textColor = theme.secondary
         footerLabel.textColor = theme.secondary
@@ -134,9 +149,9 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
         navigator.delegate = self
         self.navigator = navigator
         addChild(navigator)
-        navigator.view.frame = view.bounds
+        navigator.view.frame = contentView.bounds
         navigator.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        view.insertSubview(navigator.view, at: 0)
+        contentView.insertSubview(navigator.view, at: 0)
         navigator.didMove(toParent: self)
         applyColors()
         applyHighlights()
@@ -149,6 +164,7 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
     func apply(theme: ReaderTheme, typography: TypographyConfig) {
         let typography = typography.clamped()
         guard theme != self.theme || typography != self.typography else { return }
+        stage.hurry()
         let marginChanged = typography.horizontalMargin != self.typography.horizontalMargin
         self.theme = theme
         self.typography = typography
@@ -274,6 +290,8 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
     /// 跳到指定位置，并立即上报。翻页动画进行中 Readium 会拒绝跳转，稍等再试。
     private func jump(to target: Locator) async {
         guard let navigator else { return }
+        stage.hurry()
+        await turnTask?.value
         clearSelection()
         for _ in 0 ..< 20 {
             if await navigator.go(to: target, options: .none) {
@@ -289,18 +307,24 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
         }
     }
 
-    /// 翻页跨进了另一章时，先按网页的地址上报新位置。
-    private func reportIfChapterChanged(forward: Bool) async {
-        guard let page = await pageState(), let old = (reported ?? navigator?.currentLocation)?.href.removingFragment().string,
-              !page.path.hasSuffix("/" + old),
+    /// 按网页的地址和页码算出当前位置，不等 Readium 通知。
+    private func visibleLocator() async -> Locator? {
+        guard let page = await pageState(),
               let link = publication?.readingOrder.first(where: { page.path.hasSuffix("/" + $0.url().removingFragment().string) })
-        else { return }
+        else { return nil }
         let href = link.url().removingFragment()
-        let within = forward ? 0 : Double(page.total - 1) / Double(page.total)
-        await report(Locator(
+        let within = Double(page.page - 1) / Double(page.total)
+        return Locator(
             href: href, mediaType: link.mediaType ?? .xhtml,
             locations: .init(progression: within, totalProgression: totalProgression(href: href.string, within: within))
-        ))
+        )
+    }
+
+    /// 翻页跨进了另一章时，先行上报新位置。
+    private func reportIfChapterChanged() async {
+        guard let old = (reported ?? navigator?.currentLocation)?.href.removingFragment().string,
+              let locator = await visibleLocator(), locator.href.removingFragment().string != old else { return }
+        await report(locator)
     }
 
     private struct PageState {
@@ -349,8 +373,8 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
         return (value as? String)?.replacingOccurrences(of: "\n", with: " ") ?? ""
     }
 
-    private func updateCaptions() async {
-        guard let location = reported ?? navigator?.currentLocation else { return }
+    private func updateCaptions(at override: Locator? = nil) async {
+        guard let location = override ?? reported ?? navigator?.currentLocation else { return }
         let page = await pageState()
         footerLabel.text = PageCaption.footerText(page: page?.page ?? 1, total: page?.total ?? 1, progression: progression(of: location))
         headerLabel.text = title(of: location)
@@ -379,23 +403,211 @@ final class ReadiumEngineViewController: UIViewController, ReaderEngine {
     private func enqueueTurn(forward: Bool) {
         guard let navigator, pendingTurns < 6 else { return }
         clearSelection()
+        stage.hurry()
         pendingTurns += 1
         let previous = turnTask
         turnTask = Task { [weak self] in
             await previous?.value
             guard let self else { return }
+            if pendingTurns == 1, stagedStyle != nil {
+                await playTurn(forward ? .forward : .backward)
+                pendingTurns -= 1
+                return
+            }
             await waitForPagination()
             let options = NavigatorGoOptions(animated: pendingTurns == 1 && !UIAccessibility.isReduceMotionEnabled)
             let moved = forward ? await navigator.goForward(options: options) : await navigator.goBackward(options: options)
             pendingTurns -= 1
             if moved {
-                await reportIfChapterChanged(forward: forward)
+                await reportIfChapterChanged()
                 engineDelegate?.engineDidFinishPageTurn(self)
             } else {
                 impact.impactOccurred(intensity: 0.6)
                 engineDelegate?.engine(self, didReachBoundaryAtEnd: forward)
             }
         }
+    }
+
+    // MARK: 仿真与覆盖翻页
+
+    /// 一次用照片演出的翻页。
+    private final class Turn {
+        let direction: PageTurnDirection
+        let style: PageTurnStyle
+        let start: CGPoint?
+        /// 下面的网页已经换好，照片也已就位。
+        var isReady = false
+        var lastPoint: CGPoint?
+        /// 手指已经松开：翻过去还是退回，以及速度。
+        var release: (commit: Bool, velocity: CGFloat)?
+        /// 翻页期间 Readium 报来的位置，翻成了才算数。
+        var latest: Locator?
+        var finished: CheckedContinuation<Void, Never>?
+
+        init(direction: PageTurnDirection, style: PageTurnStyle, start: CGPoint?) {
+            self.direction = direction
+            self.style = style
+            self.start = start
+        }
+    }
+
+    /// 需要用照片演出的翻页方式；“滑动”直接用网页自己的滚动。
+    private var stagedStyle: PageTurnStyle? {
+        guard typography.pageTurnStyle != .slide, !UIAccessibility.isReduceMotionEnabled else { return nil }
+        return typography.pageTurnStyle
+    }
+
+    private func snapshot(afterUpdates: Bool) -> UIImage? {
+        guard view.window != nil, contentView.bounds.width > 1 else { return nil }
+        let format = UIGraphicsImageRendererFormat.preferred()
+        format.opaque = true
+        format.preferredRange = .standard
+        return UIGraphicsImageRenderer(bounds: contentView.bounds, format: format).image { _ in
+            contentView.drawHierarchy(in: contentView.bounds, afterScreenUpdates: afterUpdates)
+        }
+    }
+
+    private func playTurn(_ direction: PageTurnDirection) async {
+        guard let style = stagedStyle else { return }
+        let turn = Turn(direction: direction, style: style, start: nil)
+        guard await prepare(turn) else { return }
+        await withCheckedContinuation { continuation in
+            stage.settle(commit: true, velocity: nil) { continuation.resume() }
+        }
+        await conclude(turn, commit: true)
+    }
+
+    /// 拍下当前页，换好下面的网页，再把要动的那张纸摆上去。到头了返回 false。
+    private func prepare(_ turn: Turn) async -> Bool {
+        self.turn = turn
+        guard let current = snapshot(afterUpdates: false) else {
+            self.turn = nil
+            return false
+        }
+        stage.cover(with: current)
+        // 往前翻、用手拖时，纸要马上跟手，不等网页。
+        let immediate = turn.direction == .forward && turn.start != nil
+        if immediate { stage.begin(sheet: current, direction: .forward, style: turn.style, from: turn.start, theme: theme) }
+        guard await movePage(turn.direction) else {
+            impact.impactOccurred(intensity: 0.6)
+            if immediate {
+                await withCheckedContinuation { continuation in
+                    stage.settle(commit: false, velocity: 0) { continuation.resume() }
+                }
+            }
+            stage.clear()
+            self.turn = nil
+            engineDelegate?.engine(self, didReachBoundaryAtEnd: turn.direction == .forward)
+            return false
+        }
+        if !immediate {
+            let sheet = turn.direction == .forward ? current : snapshot(afterUpdates: true) ?? current
+            stage.begin(sheet: sheet, direction: turn.direction, style: turn.style, from: turn.start, theme: theme)
+        }
+        turn.isReady = true
+        return true
+    }
+
+    /// 不带动画地翻一页，等新的一页真正画出来。
+    private func movePage(_ direction: PageTurnDirection) async -> Bool {
+        guard let navigator else { return false }
+        await waitForPagination()
+        let moved = direction == .forward ? await navigator.goForward(options: .none) : await navigator.goBackward(options: .none)
+        guard moved else { return false }
+        await updateCaptions(at: await visibleLocator())
+        await waitForPaint()
+        return true
+    }
+
+    private func waitForPaint() async {
+        guard let navigator, let webView = visibleWebView(in: navigator.view) else { return }
+        // 网页连续两次准备重绘之后，新的一页就在屏幕上了；万一不来通知，最多等 0.15 秒。
+        let script = """
+        await new Promise(function (done) {
+          var timer = setTimeout(done, 150);
+          requestAnimationFrame(function () { requestAnimationFrame(function () { clearTimeout(timer); done(); }); });
+        });
+        return true;
+        """
+        _ = try? await webView.callAsyncJavaScript(script, arguments: [:], in: nil, contentWorld: .defaultClient)
+    }
+
+    private func conclude(_ turn: Turn, commit: Bool) async {
+        if !commit {
+            // 退回原处：照片还盖着，下面悄悄翻回去。
+            _ = await movePage(turn.direction == .forward ? .backward : .forward)
+        }
+        stage.clear()
+        self.turn = nil
+        if commit, let locator = await visibleLocator() ?? turn.latest ?? navigator?.currentLocation {
+            await report(locator)
+        } else {
+            await updateCaptions()
+            engineDelegate?.engineDidFinishPageTurn(self)
+        }
+    }
+
+    @objc private func handlePan(_ gesture: UIPanGestureRecognizer) {
+        let point = gesture.location(in: view)
+        let translation = gesture.translation(in: view)
+        dragPage(
+            gesture.state, start: CGPoint(x: point.x - translation.x, y: point.y - translation.y),
+            point: point, velocity: gesture.velocity(in: view).x
+        )
+    }
+
+    /// 手指带着纸走。拆成独立的一步，测试也能照着走一遍。
+    func dragPage(_ state: UIGestureRecognizer.State, start: CGPoint, point: CGPoint, velocity: CGFloat) {
+        let translation = point.x - start.x
+        switch state {
+        case .began, .changed:
+            // 上一次翻页还在走完，先让它立刻到位。
+            if let turn, turn.start == nil || turn.release != nil { stage.hurry() }
+            guard let turn else { return beginDrag(start: start, point: point) }
+            guard turn.start != nil, turn.release == nil else { return }
+            turn.lastPoint = point
+            stage.drag(to: point)
+        case .ended, .cancelled, .failed:
+            guard let turn, turn.start != nil, turn.release == nil else { return }
+            let width = max(1, view.bounds.width)
+            let sign: CGFloat = turn.direction == .forward ? -1 : 1
+            let progress = min(1, max(0, translation * sign / width))
+            let speed = velocity * sign
+            let commit = state == .ended && (speed > 260 || (progress > 0.33 && speed > -120))
+            let remaining = commit ? 1 - progress : progress
+            let relative = remaining > 0.01 ? (commit ? speed : -speed) / (width * remaining) : 0
+            turn.release = (commit, min(12, max(0, relative)))
+            if turn.isReady { release(turn) }
+        default:
+            break
+        }
+    }
+
+    private func beginDrag(start: CGPoint, point: CGPoint) {
+        guard navigator != nil, pendingTurns == 0, abs(point.x - start.x) > 1, let style = stagedStyle else { return }
+        clearSelection()
+        let turn = Turn(direction: point.x < start.x ? .forward : .backward, style: style, start: start)
+        turn.lastPoint = point
+        self.turn = turn
+        pendingTurns += 1
+        turnTask = Task { [weak self] in
+            guard let self else { return }
+            if await prepare(turn) {
+                if let point = turn.lastPoint { stage.drag(to: point) }
+                await withCheckedContinuation { continuation in
+                    turn.finished = continuation
+                    if turn.release != nil { release(turn) }
+                }
+                await conclude(turn, commit: turn.release?.commit ?? false)
+            }
+            pendingTurns -= 1
+        }
+    }
+
+    private func release(_ turn: Turn) {
+        guard let release = turn.release, let finished = turn.finished else { return }
+        turn.finished = nil
+        stage.settle(commit: release.commit, velocity: release.velocity) { finished.resume() }
     }
 
     /// Readium 按网页视图的内容宽度判断本章还有没有下一页。刚跳章或刚改字号时，这个宽度会比
@@ -490,6 +702,11 @@ extension ReadiumEngineViewController: EPUBNavigatorDelegate {
     }
 
     func navigator(_ navigator: any Navigator, locationDidChange locator: Locator) {
+        // 翻到一半时先记着，翻成了再算数。
+        if let turn {
+            turn.latest = locator
+            return
+        }
         clearSelection()
         Task {
             await report(locator)
@@ -521,6 +738,19 @@ extension ReadiumEngineViewController: EPUBNavigatorDelegate {
         alert.addAction(UIAlertAction(title: "好", style: .default))
         present(alert, animated: true)
         return false
+    }
+}
+
+extension ReadiumEngineViewController: UIGestureRecognizerDelegate {
+    func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+        guard gesture === pan, stagedStyle != nil, !hasSelection, navigator != nil else { return false }
+        let velocity = pan.velocity(in: view)
+        return abs(velocity.x) > abs(velocity.y)
+    }
+
+    /// 自己接管左右拖动时，让网页自带的滚动让路。
+    func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+        gesture === pan && (other.view as? UIScrollView)?.panGestureRecognizer === other
     }
 }
 

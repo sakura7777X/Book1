@@ -39,7 +39,8 @@ warm_up() {
   app="$DERIVED/Build/Products/Debug-iphonesimulator/LuminaReader.app"
   xcrun simctl bootstatus "$udid" -b > "$LOGS/boot.log" 2>&1
   xcrun simctl install "$udid" "$app" && xcrun simctl launch "$udid" com.local.luminareader
-  sleep 15
+  # 刚开机时系统还在后台整理，机器最慢，等它缓过来再开始点。
+  sleep 60
   xcrun simctl terminate "$udid" com.local.luminareader
   return 0
 }

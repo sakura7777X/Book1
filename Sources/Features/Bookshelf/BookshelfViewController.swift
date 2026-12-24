@@ -76,6 +76,8 @@ final class BookshelfViewController: UIViewController {
     }
 
     func reloadNow() async {
+        // 目前只有装载之后才会刷新；这里保底，免得以后在装载前调用时闪退。
+        loadViewIfNeeded()
         let query = searchText
         let order = themeStore.sortOrder
         let result = try? await repository.perform { repository -> ([Book], [String: Double]) in

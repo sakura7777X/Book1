@@ -92,4 +92,19 @@ final class ShelfRenameTests: XCTestCase {
         window.isHidden = true
         try? FileManager.default.removeItem(at: directory)
     }
+
+    /// 页面还没装载就要求刷新时，应当先装载，不能闪退。
+    func testReloadBeforeViewLoads() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "lumina.tests.\(UUID().uuidString)"))
+        let container = AppContainer(
+            database: try AppDatabase.open(at: directory.appendingPathComponent("shelf.sqlite")),
+            themeStore: ThemeStore(defaults: defaults),
+            fontRegistry: FontRegistry(directory: directory.appendingPathComponent("Fonts"), bundledDirectory: nil)
+        )
+        let shelf = BookshelfViewController(container: container)
+        XCTAssertFalse(shelf.isViewLoaded)
+        await shelf.reloadNow()
+        XCTAssertTrue(shelf.isViewLoaded)
+    }
 }
